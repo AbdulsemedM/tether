@@ -41,7 +41,7 @@ export function Button({ title, onPress, kind = 'secondary', busy, disabled, sty
 }) {
   const t = useTheme();
   const bg = { primary: t.accent, secondary: t.code, danger: t.danger, ghost: 'transparent' }[kind];
-  const fg = kind === 'primary' || kind === 'danger' ? t.accentText : t.text;
+  const fg = kind === 'primary' ? t.accentText : kind === 'danger' ? '#FFFFFF' : t.text;
   return (
     <Pressable
       accessibilityRole="button"

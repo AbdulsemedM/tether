@@ -7,7 +7,8 @@ export const Colors = {
     background: '#F6F5F2',
     card: '#FFFFFF',
     border: '#E4E2DC',
-    accent: '#C2603F',
+    // Cyan from the app icon, deepened so white text on it stays readable.
+    accent: '#0E7490',
     accentText: '#FFFFFF',
     success: '#2E8B57',
     danger: '#C93C3C',
@@ -17,11 +18,13 @@ export const Colors = {
   dark: {
     text: '#ECEDEF',
     textSecondary: '#9BA1AC',
-    background: '#0E1116',
-    card: '#171B22',
-    border: '#262C36',
-    accent: '#D97757',
-    accentText: '#FFFFFF',
+    // Near-black like the app icon.
+    background: '#05080B',
+    card: '#10161C',
+    border: '#1F2A33',
+    // The icon's cyan; dark text on it (white on cyan is hard to read).
+    accent: '#22D3EE',
+    accentText: '#04131A',
     success: '#4CC38A',
     danger: '#EF5F5F',
     warning: '#E3A53B',

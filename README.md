@@ -1,3 +1,5 @@
+<p align="center"><img src="app/assets/tether-icon.svg" width="112" alt="Tether icon"></p>
+
 # Tether
 
 Drive Claude Code on your PC from your phone. Approve permissions, answer Claude's questions, continue finished chats, start new ones in any project, and get a push notification when something needs you.
