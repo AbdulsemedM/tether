@@ -1,5 +1,6 @@
-import { Bot, InlineKeyboard, GrammyError, type Context } from "grammy";
-import { autoRetry } from "@grammyjs/auto-retry";
+// grammy is only loaded by startTelegram() when a bot token is set, so an app-only agent stays light.
+import type { Bot, Context } from "grammy";
+import { InlineKeyboard } from "./keyboard.js";
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { Answer, WaiterView } from "@tether/protocol";
@@ -7,22 +8,13 @@ import { config, loadProjects } from "./config.js";
 import { state, save, recentSessions, resolveId, isBusy, type Session } from "./state.js";
 import { esc, md, fold, mdChunks, header, chatName, chatTitle, toPlain, toolAction, toolSummary, cut, wellFormed, topicColor, DANGEROUS, type StatusKey } from "./format.js";
 
-// TELEGRAM_API_ROOT is only for tests (points at a fake Telegram server).
-export const bot = new Bot(config.botToken, process.env.TELEGRAM_API_ROOT ? { client: { apiRoot: process.env.TELEGRAM_API_ROOT } } : {});
+/** The Telegram bot, or undefined when Telegram is off (no TELEGRAM_BOT_TOKEN). Then every send is a no-op. */
+let bot: Bot | undefined;
+export const telegramOn = () => !!bot;
 
-// Retry on Telegram rate limits (429) and network blips instead of dropping pings.
-bot.api.config.use(autoRetry({ maxRetryAttempts: 5, maxDelaySeconds: 60, rethrowInternalServerErrors: false }));
-
-// Remember the highest message id in the chat, so /clear knows what to delete.
-bot.api.config.use(async (prev, method, payload, signal) => {
-  const r = await prev(method, payload, signal);
-  const id = (r as any).ok && (r as any).result?.message_id;
-  if (typeof id === "number" && id > (state.maxMsgId ?? 0)) {
-    state.maxMsgId = id;
-    save();
-  }
-  return r;
-});
+/** A Telegram API error (grammy's GrammyError), checked by shape so grammy needn't be loaded. */
+const isTgError = (e: unknown): e is { error_code: number; description: string } =>
+  typeof (e as any)?.error_code === "number" && typeof (e as any)?.description === "string";
 
 export const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
 
@@ -94,12 +86,13 @@ function wait<T>(w: Omit<Waiter, "resolve">, signal?: AbortSignal): Promise<T | 
       // Show what happened in place of the buttons, so old pings don't look like they still need you.
       const out = outcome ?? (why === "timeout" ? TIMEOUT_OUTCOME[w.kind] : DEFAULT_OUTCOME[why]);
       if (w.view) waiterEvents.emit("end", { id: w.id, sessionId: entry?.sessionId ?? w.sessionId, outcome: toPlain(out ?? why) });
-      if (w.msgId) {
+      const b = bot;
+      if (w.msgId && b) {
         const kb = w.keepKb?.inline_keyboard.length ? w.keepKb : undefined;
         const edit = out && w.html
-          ? bot.api.editMessageText(config.allowedUserId, w.msgId, `${w.html}\n\n${out}`, { parse_mode: "HTML", reply_markup: kb, link_preview_options: { is_disabled: true } })
+          ? b.api.editMessageText(config.allowedUserId, w.msgId, `${w.html}\n\n${out}`, { parse_mode: "HTML", reply_markup: kb, link_preview_options: { is_disabled: true } })
           : Promise.reject(new Error("no outcome"));
-        edit.catch(() => bot.api.editMessageReplyMarkup(config.allowedUserId, w.msgId!, { reply_markup: kb }).catch(() => {}));
+        edit.catch(() => b.api.editMessageReplyMarkup(config.allowedUserId, w.msgId!, { reply_markup: kb }).catch(() => {}));
       }
       resolve(v as T | null);
     };
@@ -135,6 +128,7 @@ export function moveSession(oldId: string, newId: string) {
 let topicsOn = false;
 /** Threaded mode is a bot setting in @BotFather; re-checked now and then so turning it on just works. */
 export async function refreshTopics() {
+  if (!bot) return;
   try {
     const me: any = await bot.api.getMe();
     if (!!me.has_topics_enabled !== topicsOn) log(`topics (one thread per chat): ${me.has_topics_enabled ? "on" : "off"}`);
@@ -146,7 +140,7 @@ export const topicsEnabled = () => topicsOn;
 const creating = new Map<string, Promise<number | undefined>>();
 /** The chat's topic, created on first use and renamed when the chat's title changes. */
 async function topicFor(s: Session): Promise<number | undefined> {
-  if (!topicsOn) return undefined;
+  if (!topicsOn || !bot) return undefined;
   const name = cut(chatTitle(s), 120);
   if (s.topicId) {
     if (s.topicName !== name) {
@@ -204,11 +198,12 @@ type SendOpts = { kb?: InlineKeyboard; silent?: boolean; thread?: number };
 
 /** Send HTML; if Telegram rejects the markup, send the same text plain. */
 async function sendHtml(html: string, o: SendOpts = {}) {
+  if (!bot) throw new Error("Telegram is off");
   const opts = { reply_markup: o.kb, link_preview_options: { is_disabled: true }, disable_notification: o.silent, message_thread_id: o.thread };
   try {
     return await bot.api.sendMessage(config.allowedUserId, wellFormed(html), { ...opts, parse_mode: "HTML" });
   } catch (e) {
-    if (!(e instanceof GrammyError) || e.error_code !== 400 || /thread/i.test(e.description)) throw e;
+    if (!isTgError(e) || e.error_code !== 400 || /thread/i.test(e.description)) throw e;
     log(`HTML rejected (${e.description}); sending plain`);
     return await bot.api.sendMessage(config.allowedUserId, cut(wellFormed(toPlain(html)), 4000), opts);
   }
@@ -216,6 +211,7 @@ async function sendHtml(html: string, o: SendOpts = {}) {
 
 /** Edit a message we sent; ignores "message is not modified" and other edit failures. */
 export async function editHtml(msgId: number, html: string, kb?: InlineKeyboard) {
+  if (!bot) return;
   await bot.api
     .editMessageText(config.allowedUserId, msgId, html, { parse_mode: "HTML", reply_markup: kb, link_preview_options: { is_disabled: true } })
     .catch((e) => {
@@ -228,7 +224,7 @@ export async function editHtml(msgId: number, html: string, kb?: InlineKeyboard)
  * Replies to it route back to that session.
  */
 export async function sendFor(s: Session, status: StatusKey, bodyHtml = "", o: SendOpts & { extra?: string } = {}) {
-  if (!config.allowedUserId) return undefined;
+  if (!bot || !config.allowedUserId) return undefined;
   let thread = await topicFor(s);
   let html = `${header(s, status, o.extra, !!thread)}${bodyHtml ? `\n\n${bodyHtml}` : ""}`;
   let msg;
@@ -236,7 +232,7 @@ export async function sendFor(s: Session, status: StatusKey, bodyHtml = "", o: S
     msg = await sendHtml(html, { ...o, thread });
   } catch (e) {
     // You deleted the chat's topic: make a new one and send again.
-    if (!(e instanceof GrammyError) || !thread || !/thread/i.test(e.description)) throw e;
+    if (!isTgError(e) || !thread || !/thread/i.test(e.description)) throw e;
     forgetTopic(s);
     thread = await topicFor(s);
     html = `${header(s, status, o.extra, !!thread)}${bodyHtml ? `\n\n${bodyHtml}` : ""}`;
@@ -256,7 +252,7 @@ export async function sendText(s: Session, status: StatusKey, text: string, o: S
 }
 
 export async function sendPlain(html: string, silent = false) {
-  if (!config.allowedUserId) return;
+  if (!bot || !config.allowedUserId) return;
   await sendHtml(html, { silent });
 }
 
@@ -513,7 +509,7 @@ export const COMMANDS = [
   { command: "help", description: "How replies are routed" },
 ];
 
-export function initBot(h: Handlers) {
+function initBot(bot: Bot, h: Handlers) {
   bot.command("start", (ctx) => {
     if (!isMe(ctx)) console.log(`/start from Telegram user id ${ctx.from?.id} (@${ctx.from?.username ?? "-"})`);
     if (isMe(ctx)) return html(ctx, "👋 <b>Bridge is running.</b>\nSend /away when you leave and /back when you return, or open /status.");
@@ -765,7 +761,7 @@ export function initBot(h: Handlers) {
 let clearing = false;
 /** Delete every message in the chat, newest first (Telegram only allows this for the last 48 hours). */
 export async function clearChat(): Promise<void> {
-  if (clearing) return;
+  if (clearing || !bot) return;
   clearing = true;
   try {
     const max = (state.maxMsgId ?? 0) + 2;
@@ -788,4 +784,44 @@ export async function clearChat(): Promise<void> {
   } finally {
     clearing = false;
   }
+}
+
+/**
+ * Start the Telegram bot if TELEGRAM_BOT_TOKEN is set. grammy is imported here, not at startup,
+ * so without a token it never loads (about 19 MB of RAM saved). Returns whether Telegram is on.
+ */
+export async function startTelegram(h: Handlers): Promise<boolean> {
+  if (!config.botToken) return false;
+  const [{ Bot }, { autoRetry }] = await Promise.all([import("grammy"), import("@grammyjs/auto-retry")]);
+  // TELEGRAM_API_ROOT is only for tests (points at a fake Telegram server).
+  const b = new Bot(config.botToken, process.env.TELEGRAM_API_ROOT ? { client: { apiRoot: process.env.TELEGRAM_API_ROOT } } : {});
+  // Retry on Telegram rate limits (429) and network blips instead of dropping pings.
+  b.api.config.use(autoRetry({ maxRetryAttempts: 5, maxDelaySeconds: 60, rethrowInternalServerErrors: false }));
+  // Remember the highest message id in the chat, so /clear knows what to delete.
+  b.api.config.use(async (prev, method, payload, signal) => {
+    const r = await prev(method, payload, signal);
+    const id = (r as any).ok && (r as any).result?.message_id;
+    if (typeof id === "number" && id > (state.maxMsgId ?? 0)) {
+      state.maxMsgId = id;
+      save();
+    }
+    return r;
+  });
+  bot = b;
+  initBot(b, h);
+  // Shows the commands in Telegram's "/" menu.
+  b.api.setMyCommands(COMMANDS).catch((e) => log("setMyCommands failed:", e.description ?? e));
+  void b.start({
+    onStart: (me) => {
+      console.log(`Telegram bot @${me.username} running. Away mode: ${state.away ? "ON" : "OFF"}`);
+      if (!config.allowedUserId) console.log("TELEGRAM_USER_ID not set: send /start to the bot to get it.");
+      void refreshTopics();
+      setInterval(() => void refreshTopics(), 5 * 60_000).unref();
+    },
+  });
+  return true;
+}
+
+export function stopTelegram() {
+  void bot?.stop();
 }

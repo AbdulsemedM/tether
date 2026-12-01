@@ -38,8 +38,11 @@ if ($content -match "(?m)^BRIDGE_SECRET=\s*$") {
     [IO.File]::WriteAllText($envFile, $content)
     Write-Host "Generated BRIDGE_SECRET in .env"
 }
-if ($content -match "(?m)^TELEGRAM_BOT_TOKEN=\s*$") {
-    Write-Host "Put your bot token in .env (TELEGRAM_BOT_TOKEN=...) then run this again." -ForegroundColor Yellow
+# Something has to be able to reach you: the Tether app (relay) or Telegram.
+$hasApp = ($content -match "(?m)^RELAY_EMBEDDED=1\s*$") -or ($content -match "(?m)^RELAY_URL=\S+")
+$hasTelegram = $content -match "(?m)^TELEGRAM_BOT_TOKEN=\S+"
+if (-not $hasApp -and -not $hasTelegram) {
+    Write-Host "Nothing can reach you yet: set RELAY_EMBEDDED=1 (Tether app over Tailscale) or TELEGRAM_BOT_TOKEN in .env, then run this again." -ForegroundColor Yellow
     exit 1
 }
 

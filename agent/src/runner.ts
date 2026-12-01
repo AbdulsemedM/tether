@@ -1,5 +1,5 @@
 import type { CanUseTool } from "@anthropic-ai/claude-agent-sdk";
-import { InlineKeyboard } from "grammy";
+import { InlineKeyboard } from "./keyboard.js";
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { loadProjects } from "./config.js";

@@ -2,7 +2,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { config } from "./config.js";
+import { config, hasRemote } from "./config.js";
 import { state, save } from "./state.js";
 import { hasAppWaiters, releaseAppWaiters, log } from "./bot.js";
 
@@ -93,7 +93,8 @@ function idleSeconds(): Promise<number | null> {
   return inflight;
 }
 
-const autoEnabled = () => !!config.autoAwayMinutes && process.platform === "win32" && !!config.allowedUserId;
+// Auto away only makes sense when something can reach you (the app or Telegram).
+const autoEnabled = () => !!config.autoAwayMinutes && process.platform === "win32" && hasRemote();
 
 /**
  * Should a chat that needs you right now ping Telegram? Yes if you turned away mode on, or (auto away)

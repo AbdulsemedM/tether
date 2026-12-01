@@ -17,7 +17,8 @@ function need(name: string): string {
 }
 
 export const config = {
-  botToken: need("TELEGRAM_BOT_TOKEN"),
+  /** Optional: without it Telegram is off and the agent works with the Tether app only. */
+  botToken: process.env.TELEGRAM_BOT_TOKEN?.trim() || "",
   // Empty until you send /start once; the bot then tells you your id.
   allowedUserId: /^\d+$/.test(process.env.TELEGRAM_USER_ID ?? "") ? Number(process.env.TELEGRAM_USER_ID) : 0,
   port: Number(process.env.BRIDGE_PORT || 8787),
@@ -39,6 +40,10 @@ export const config = {
     .map(([label, ...rest]) => ({ label: label.trim(), text: rest.join("=").trim() }))
     .slice(0, 4),
 };
+
+/** A way to reach you remotely is set up: the Tether app (relay) or Telegram. */
+export const hasRemote = () =>
+  process.env.RELAY_EMBEDDED === "1" || !!process.env.RELAY_URL?.trim() || (!!config.botToken && !!config.allowedUserId);
 
 export function isExcluded(cwd?: string): boolean {
   if (!cwd) return false;

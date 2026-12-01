@@ -2,7 +2,7 @@
 
 Drive Claude Code on your PC from your phone. Approve permissions, answer Claude's questions, continue finished chats, start new ones in any project, and get a push notification when something needs you.
 
-Tether grew out of [claude-telegram-bridge](https://github.com/MuhidinM/claude-telegram-bridge) by @MuhidinM. The Telegram bot still works; the mobile app is a second way in. Whichever answers first wins.
+Tether grew out of [claude-telegram-bridge](https://github.com/MuhidinM/claude-telegram-bridge) by MuhidinM. The Telegram bot is now optional: set a bot token to use it alongside the app (whichever answers first wins), or leave it empty and Telegram isn't loaded at all.
 
 ```
 ┌──────────── your PC ─────────────┐                    ┌──── your phone ────┐
@@ -29,7 +29,7 @@ The relay runs inside the agent on your PC. Your phone reaches it through [Tails
 **2. The agent on the PC** (once; see [agent/README.md](agent/README.md) for the Telegram part):
 ```powershell
 npm install
-copy agent\.env.example agent\.env          # TELEGRAM_*, and keep RELAY_EMBEDDED=1
+copy agent\.env.example agent\.env          # keep RELAY_EMBEDDED=1; Telegram is optional
 copy agent\projects.example.json agent\projects.json
 cd agent; .\install.ps1                     # builds, installs hooks, starts at every logon
 ```
@@ -54,7 +54,7 @@ For a standalone app that doesn't need the dev server, build `--profile preview`
 
 ## Light on your PC
 
-The agent runs all the time, so it has a budget: **one `node` process, about 55 MB of RAM, 0% CPU while idle** (measured on Windows 11). It never polls; it only works when Claude Code fires a hook or a message arrives.
+The agent runs all the time, so it has a budget: **one `node` process, about 50 MB of RAM, 0% CPU while idle** (measured on Windows 11, app-only with the embedded relay; ~54 MB with Telegram on). It never polls; it only works when Claude Code fires a hook or a message arrives.
 
 - `install.ps1` builds `agent/dist/bridge.js`, and the service runs it with plain `node`. There is no TypeScript compiler or `tsx` launcher at runtime; through `tsx` the same agent used 4 processes and ~208 MB.
 - Idle time ("are you at the PC?") is read in-process with one Windows call via `koffi`, not from a PowerShell child (that alone was ~83 MB). PowerShell remains only as a fallback.
@@ -89,4 +89,3 @@ npm run typecheck
 - **Task queue** and scheduled runs, daily digest, cost and token budgets
 - Lock-screen **Live Activities** / Android ongoing notification, widgets, voice prompts, share-sheet → new chat
 - Biometric confirmation for risky approvals, device list and audit log
-- Telegram optional (today the agent still needs a bot token)

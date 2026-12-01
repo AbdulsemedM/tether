@@ -59,14 +59,15 @@ const until = async (fn: () => unknown, ms = 8000) => {
 
 // --embedded: the relay runs inside the agent (the Tailscale setup) instead of as its own server.
 const embedded = process.argv.includes("--embedded");
+const noTelegram = process.argv.includes("--no-telegram");
 const relay = embedded
   ? undefined
   : run("relay", [tsx, "src/main.ts"], join(root, "..", "relay"), { PORT: String(RELAY_PORT), HOST: "127.0.0.1", DATA_DIR: mkdtempSync(join(tmpdir(), "relay-test-")) });
 if (relay) await until(() => logs.relay.includes("listening"));
 // --dist tests the built bundle (what the always-on service runs).
 const bridge = run("bridge", process.argv.includes("--dist") ? ["dist/bridge.js"] : [tsx, "src/bridge.ts"], root, {
-  TELEGRAM_BOT_TOKEN: "123:abc",
-  TELEGRAM_USER_ID: String(ME),
+  // --no-telegram: the app-only setup (no bot token at all).
+  ...(noTelegram ? {} : { TELEGRAM_BOT_TOKEN: "123:abc", TELEGRAM_USER_ID: String(ME) }),
   BRIDGE_SECRET: SECRET,
   BRIDGE_PORT: String(BRIDGE_PORT),
   TELEGRAM_API_ROOT: `http://127.0.0.1:${TG_PORT}`,
@@ -169,8 +170,13 @@ try {
   const permOut = await permHook;
   check("hook gets allow", permOut.hookSpecificOutput?.decision?.behavior === "allow", JSON.stringify(permOut));
   check("phone is told the waiter ended", !!(await app.next("waiter.end", (m) => m.id === perm.waiter.id)));
-  await until(() => edits.some((e) => e.text?.includes("Allowed from the app")));
-  check("Telegram message is edited to say it was allowed from the app", true);
+  if (noTelegram) {
+    check("no Telegram calls at all without a bot token", sent.length === 0 && edits.length === 0);
+    check("agent says Telegram is off", logs.bridge.includes("Telegram off"));
+  } else {
+    await until(() => edits.some((e) => e.text?.includes("Allowed from the app")));
+    check("Telegram message is edited to say it was allowed from the app", true);
+  }
 
   // ---- finished chat: reply from the phone ----
   const stopHook = local("/hook", { ...A, hook_event_name: "Stop", last_assistant_message: "All 12 tests pass." });

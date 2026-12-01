@@ -4,7 +4,7 @@ import { config, isExcluded } from "./config.js";
 import { state, touch, save, type Session } from "./state.js";
 import { esc, cut, filesChanged } from "./format.js";
 import {
-  bot, initBot, askReply, notifyFinished, askPermission, autoAllowed, askQuestions, sendFor, cancelWaiters, moveSession, log, COMMANDS, refreshTopics,
+  startTelegram, stopTelegram, askReply, notifyFinished, askPermission, autoAllowed, askQuestions, sendFor, cancelWaiters, moveSession, log,
 } from "./bot.js";
 import { newSession, lateReply, stop, runningIds } from "./runner.js";
 import { startAutoAway, isAway } from "./idle.js";
@@ -277,25 +277,16 @@ server.on("error", (e: NodeJS.ErrnoException) => {
 process.on("unhandledRejection", (e) => console.error("unhandled rejection:", e));
 process.on("uncaughtException", (e) => console.error("uncaught exception:", e));
 
-initBot({ newSession, lateReply, stop, runningIds });
-// Shows the commands in Telegram's "/" menu.
-bot.api.setMyCommands(COMMANDS).catch((e) => log("setMyCommands failed:", e.description ?? e));
-
 server.listen(config.port, "127.0.0.1", () => console.log(`Hook server on 127.0.0.1:${config.port}`));
-bot.start({
-  onStart: (me) => {
-    console.log(`Telegram bot @${me.username} running. Away mode: ${state.away ? "ON" : "OFF"}`);
-    if (!config.allowedUserId) console.log("TELEGRAM_USER_ID not set: send /start to the bot to get it.");
-    startAutoAway();
-    void startRemote();
-    void refreshTopics();
-    setInterval(() => void refreshTopics(), 5 * 60_000).unref();
-  },
+void startTelegram({ newSession, lateReply, stop, runningIds }).then((on) => {
+  if (!on) console.log(`Telegram off (no TELEGRAM_BOT_TOKEN). Away mode: ${state.away ? "ON" : "OFF"}`);
 });
+startAutoAway();
+void startRemote();
 
 for (const sig of ["SIGINT", "SIGTERM"] as const)
   process.on(sig, () => {
-    bot.stop();
+    stopTelegram();
     server.close();
     process.exit(0);
   });
