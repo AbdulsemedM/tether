@@ -1,6 +1,7 @@
 // Auto away mode: watches how long the PC has had no keyboard/mouse input (Windows GetLastInputInfo).
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { config } from "./config.js";
 import { state, save } from "./state.js";
 import { hasAppWaiters, releaseAppWaiters, log } from "./bot.js";
@@ -41,6 +42,28 @@ function start() {
   });
 }
 
+/**
+ * Calls GetLastInputInfo in-process through koffi (a prebuilt FFI library): a few MB and no
+ * child process. Undefined when koffi can't load; then the PowerShell helper above is used.
+ */
+const nativeIdle: (() => number) | undefined = (() => {
+  if (process.platform !== "win32") return;
+  try {
+    const koffi = createRequire(import.meta.url)("koffi");
+    // Registers the struct type by name; the function prototype below refers to it.
+    koffi.struct("LASTINPUTINFO", { cbSize: "uint32", dwTime: "uint32" });
+    const getLastInputInfo = koffi.load("user32.dll").func("bool __stdcall GetLastInputInfo(_Inout_ LASTINPUTINFO *plii)");
+    const getTickCount = koffi.load("kernel32.dll").func("uint32 __stdcall GetTickCount()");
+    return () => {
+      const l = { cbSize: 8, dwTime: 0 };
+      if (!getLastInputInfo(l)) throw new Error("GetLastInputInfo failed");
+      return Math.floor(((getTickCount() - l.dwTime) >>> 0) / 1000); // >>> 0: tick count wraps every 49.7 days
+    };
+  } catch (e) {
+    log(`auto away: native idle check unavailable (${(e as Error).message}), using PowerShell`);
+  }
+})();
+
 let inflight: Promise<number | null> | undefined;
 
 /** Seconds since the last keyboard/mouse input. Concurrent callers share one query. */
@@ -49,6 +72,13 @@ function idleSeconds(): Promise<number | null> {
   if (process.env.BRIDGE_FAKE_IDLE_FILE) {
     try {
       return Promise.resolve(Number(readFileSync(process.env.BRIDGE_FAKE_IDLE_FILE, "utf8")));
+    } catch {
+      return Promise.resolve(null);
+    }
+  }
+  if (nativeIdle) {
+    try {
+      return Promise.resolve(nativeIdle());
     } catch {
       return Promise.resolve(null);
     }

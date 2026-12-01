@@ -42,6 +42,16 @@ Push notifications and the camera need a **development build**, not Expo Go: `np
 
 For use away from home, run the relay on a small VPS behind TLS (Caddy: `relay.example.com { reverse_proxy localhost:8080 }`) and set `RELAY_URL=wss://relay.example.com`.
 
+## Light on your PC
+
+The agent runs all the time, so it has a budget: **one `node` process, about 55 MB of RAM, 0% CPU while idle** (measured on Windows 11). It never polls; it only works when Claude Code fires a hook or a message arrives.
+
+- `install.ps1` builds `agent/dist/bridge.js`, and the service runs it with plain `node`. There is no TypeScript compiler or `tsx` launcher at runtime; through `tsx` the same agent used 4 processes and ~208 MB.
+- Idle time ("are you at the PC?") is read in-process with one Windows call via `koffi`, not from a PowerShell child (that alone was ~83 MB). PowerShell remains only as a fallback.
+- The Claude Agent SDK (~20 MB) loads only the first time you start or continue a chat remotely.
+
+Keep it that way: new features should load lazily and avoid timers.
+
 ## Security model
 
 Your phone can make your PC run commands, so:

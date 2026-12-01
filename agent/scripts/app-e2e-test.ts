@@ -44,7 +44,7 @@ await new Promise<void>((r) => tg.listen(TG_PORT, "127.0.0.1", r));
 
 const logs: Record<string, string> = { relay: "", bridge: "" };
 const run = (name: string, args: string[], cwd: string, env: NodeJS.ProcessEnv): ChildProcess => {
-  const p = spawn(process.execPath, [tsx, ...args], { cwd, env: { ...process.env, ...env } });
+  const p = spawn(process.execPath, args, { cwd, env: { ...process.env, ...env } });
   p.stdout!.on("data", (d) => (logs[name] += d));
   p.stderr!.on("data", (d) => (logs[name] += d));
   return p;
@@ -57,9 +57,10 @@ const until = async (fn: () => unknown, ms = 8000) => {
   }
 };
 
-const relay = run("relay", ["src/main.ts"], join(root, "..", "relay"), { PORT: String(RELAY_PORT), HOST: "127.0.0.1", DATA_DIR: mkdtempSync(join(tmpdir(), "relay-test-")) });
+const relay = run("relay", [tsx, "src/main.ts"], join(root, "..", "relay"), { PORT: String(RELAY_PORT), HOST: "127.0.0.1", DATA_DIR: mkdtempSync(join(tmpdir(), "relay-test-")) });
 await until(() => logs.relay.includes("listening"));
-const bridge = run("bridge", ["src/bridge.ts"], root, {
+// --dist tests the built bundle (what the always-on service runs).
+const bridge = run("bridge", process.argv.includes("--dist") ? ["dist/bridge.js"] : [tsx, "src/bridge.ts"], root, {
   TELEGRAM_BOT_TOKEN: "123:abc",
   TELEGRAM_USER_ID: String(ME),
   BRIDGE_SECRET: SECRET,

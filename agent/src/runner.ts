@@ -1,4 +1,4 @@
-import { query, type CanUseTool } from "@anthropic-ai/claude-agent-sdk";
+import type { CanUseTool } from "@anthropic-ai/claude-agent-sdk";
 import { InlineKeyboard } from "grammy";
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
@@ -65,6 +65,8 @@ async function run(prompt: string, cwd: string, resume?: string) {
   };
 
   try {
+    // Loaded on first use: the SDK is ~20 MB of RAM that the agent doesn't need while it only relays hooks.
+    const { query } = await import("@anthropic-ai/claude-agent-sdk");
     const q = query({
       prompt,
       options: {

@@ -43,6 +43,12 @@ if ($content -match "(?m)^TELEGRAM_BOT_TOKEN=\s*$") {
     exit 1
 }
 
+# Build dist/bridge.js so the always-on agent runs on plain node (less RAM, faster start).
+Push-Location $root
+try { npm run build --silent; if ($LASTEXITCODE -ne 0) { throw "build failed" } }
+catch { Write-Host "Build failed; the agent will run through tsx instead (uses more memory)." -ForegroundColor Yellow }
+finally { Pop-Location }
+
 # 2. Claude Code hooks
 node "$root\scripts\install-hooks.mjs"
 
