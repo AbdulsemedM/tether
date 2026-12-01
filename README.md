@@ -89,3 +89,7 @@ npm run typecheck
 - **Task queue** and scheduled runs, daily digest, cost and token budgets
 - Lock-screen **Live Activities** / Android ongoing notification, widgets, voice prompts, share-sheet → new chat
 - Biometric confirmation for risky approvals, device list and audit log
+
+## License
+
+[MIT](LICENSE)

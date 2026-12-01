@@ -2,7 +2,12 @@
   "name": "tether",
   "private": true,
   "description": "Drive Claude Code on your PC from your phone: PC agent, relay server and mobile app.",
-  "workspaces": ["protocol", "agent", "relay", "app"],
+  "workspaces": [
+    "protocol",
+    "agent",
+    "relay",
+    "app"
+  ],
   "scripts": {
     "agent": "npm run start -w @tether/agent",
     "relay": "npm run start -w @tether/relay",
@@ -10,5 +15,6 @@
     "pair": "npm run pair -w @tether/agent",
     "typecheck": "npm run typecheck -w @tether/protocol -w @tether/agent -w @tether/relay -w @tether/app",
     "test": "npm test -w @tether/protocol -w @tether/relay -w @tether/agent"
-  }
+  },
+  "license": "MIT"
 }

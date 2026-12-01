@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "description": "Wire protocol shared by the Tether agent, relay and app, plus end-to-end encryption helpers.",
-  "exports": { ".": "./src/index.ts" },
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "scripts": {
     "typecheck": "tsc",
     "test": "tsx --test test/*.test.ts"
@@ -17,5 +19,6 @@
     "@types/node": "^26.6.6",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
-  }
+  },
+  "license": "MIT"
 }

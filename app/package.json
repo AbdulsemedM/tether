@@ -49,5 +49,6 @@
     "typecheck": "tsc --noEmit"
   },
   "private": true,
-  "description": "Tether mobile app: watch and drive Claude Code on your PC."
+  "description": "Tether mobile app: watch and drive Claude Code on your PC.",
+  "license": "MIT"
 }

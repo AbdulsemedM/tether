@@ -22,5 +22,6 @@
   },
   "exports": {
     ".": "./src/server.ts"
-  }
+  },
+  "license": "MIT"
 }
