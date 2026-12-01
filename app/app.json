@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Tether",
-    "slug": "tether",
+    "slug": "tetheract",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -9,7 +9,7 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon",
-      "bundleIdentifier": "com.example.tether",
+      "bundleIdentifier": "com.abduseee.tether",
       "supportsTablet": true
     },
     "android": {
@@ -20,7 +20,10 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.example.tether"
+      "package": "com.abduseee.tether",
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
     },
     "web": {
       "favicon": "./assets/images/favicon.png"
@@ -62,6 +65,17 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "2c848991-a18b-4b3d-bc33-5fe93fa159d2"
+      }
+    },
+    "owner": "abduseees-team"
   }
 }
