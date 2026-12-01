@@ -26,6 +26,8 @@ export interface LinkState {
   waiters: WaiterView[];
   /** Last thing that went wrong, for a banner. */
   error?: string;
+  /** Relay URL; a Tailscale address (ws://100.x…) means the phone needs Tailscale switched on. */
+  relay?: string;
 }
 
 type Result = { ok: boolean; message: string };
@@ -63,7 +65,7 @@ class Link {
       else this.send({ type: 'sync' });
     });
     if (!this.id.agent || !this.id.relay) return this.set({ status: 'unpaired' });
-    this.set({ status: 'connecting', agent: { name: this.id.agent.name, publicKey: this.id.agent.publicKey, online: false } });
+    this.set({ status: 'connecting', relay: this.id.relay, agent: { name: this.id.agent.name, publicKey: this.id.agent.publicKey, online: false } });
     this.connect();
   }
 
@@ -127,6 +129,7 @@ class Link {
         }
         this.id.agent = { deviceId: f.peer.deviceId, publicKey: f.peer.publicKey, name: f.peer.name };
         await saveIdentity(this.id);
+        this.set({ relay: this.id.relay });
         this.send({ type: 'pair.proof', secret: p.link.secret, name: 'Phone' });
         this.set({ agent: { name: f.peer.name, publicKey: f.peer.publicKey, online: !!f.peer.online } });
         return;

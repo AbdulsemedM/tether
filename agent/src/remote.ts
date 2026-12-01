@@ -1,13 +1,16 @@
 /**
  * Link to the Tether mobile app, through the relay.
  *
- * The agent keeps one outbound WebSocket to the relay (no port is opened on the PC), and talks
- * to paired phones with end-to-end encrypted messages. The app sees the same waiters
- * (replies, permissions, questions) as Telegram; whichever answers first wins.
+ * Two ways to reach a relay:
+ *  - RELAY_URL: a relay hosted elsewhere (VPS…). The agent only connects out; no port is opened.
+ *  - RELAY_EMBEDDED=1: the relay runs inside this process (no extra RAM for a second process) and
+ *    accepts only loopback and Tailscale addresses, so the phone reaches it over your tailnet.
+ * Either way the agent talks to paired phones with end-to-end encrypted messages. The app sees the
+ * same waiters (replies, permissions, questions) as Telegram; whichever answers first wins.
  */
 import { readFileSync, writeFileSync, existsSync, renameSync } from "node:fs";
 import { join } from "node:path";
-import { hostname, platform } from "node:os";
+import { hostname, networkInterfaces, platform } from "node:os";
 import { randomBytes } from "node:crypto";
 import { WebSocket } from "ws";
 import {
@@ -20,7 +23,10 @@ import { chatTitle, project, cut, toPlain } from "./format.js";
 import { answerWaiter, cancelWaiters, listWaiters, log, setAway, waiterEvents, waitingKinds } from "./bot.js";
 import { newSession, lateReply, stop } from "./runner.js";
 
-const RELAY_URL = process.env.RELAY_URL?.trim() || "";
+const EMBEDDED = process.env.RELAY_EMBEDDED === "1";
+const EMBEDDED_PORT = Number(process.env.RELAY_PORT || 8790);
+/** Where the agent connects. Embedded: its own relay over loopback. */
+const RELAY_URL = EMBEDDED ? `ws://127.0.0.1:${EMBEDDED_PORT}` : process.env.RELAY_URL?.trim() || "";
 const NAME = process.env.AGENT_NAME?.trim() || hostname();
 /** Put chat titles in push notifications. Off by default: pushes go through the relay and Expo in clear text. */
 const PUSH_TITLES = process.env.PUSH_SHOW_TITLES === "1";
@@ -257,10 +263,29 @@ function connect() {
   sock.on("error", (e) => log(`tether: relay connection: ${e.message}`));
 }
 
+/** This PC's Tailscale IPv4 (100.64.0.0/10), if Tailscale is connected. */
+function tailscaleIp(): string | undefined {
+  for (const list of Object.values(networkInterfaces()))
+    for (const a of list ?? []) {
+      const m = a.family === "IPv4" && a.address.match(/^100\.(\d+)\./);
+      if (m && Number(m[1]) >= 64 && Number(m[1]) <= 127) return a.address;
+    }
+}
+
+/** The relay URL the phone should use (goes in the QR code). */
+function phoneRelayUrl(): string {
+  if (process.env.RELAY_PUBLIC_URL?.trim()) return process.env.RELAY_PUBLIC_URL.trim();
+  if (!EMBEDDED) return RELAY_URL;
+  const ip = tailscaleIp();
+  if (!ip) throw new Error("Tailscale isn't connected on this PC. Open Tailscale, sign in, then run `npm run pair` again.");
+  return `ws://${ip}:${EMBEDDED_PORT}`;
+}
+
 /** Make a pairing link for the QR code (called from POST /pair, used by `npm run pair`). */
 export async function startPairing(): Promise<{ url: string; code: string; fingerprint: string; expiresAt: number }> {
-  if (!RELAY_URL) throw new Error("Set RELAY_URL in .env first.");
-  if (!ready) throw new Error("Not connected to the relay yet. Check RELAY_URL and that the relay is running.");
+  if (!RELAY_URL) throw new Error("Set RELAY_EMBEDDED=1 (with Tailscale) or RELAY_URL in .env first, then restart the agent.");
+  if (!ready) throw new Error("Not connected to the relay yet. Check the agent log (data/bridge.log).");
+  const relay = phoneRelayUrl();
   const secret = randomBytes(18).toString("base64url");
   const expiresAt = Date.now() + PAIR_TTL;
   const code = await new Promise<string>((resolve, reject) => {
@@ -268,11 +293,21 @@ export async function startPairing(): Promise<{ url: string; code: string; finge
     frame({ t: "pair.start" });
     setTimeout(() => reject(new Error("The relay didn't answer.")), 10_000).unref();
   });
-  return { url: pairingUrl({ relay: RELAY_URL, code, key: me.keys.publicKey, name: NAME, secret }), code, fingerprint: fingerprint(me.keys.publicKey), expiresAt };
+  return { url: pairingUrl({ relay, code, key: me.keys.publicKey, name: NAME, secret }), code, fingerprint: fingerprint(me.keys.publicKey), expiresAt };
 }
 
-export function startRemote() {
-  if (!RELAY_URL) return log("tether: RELAY_URL not set, the mobile app link is off");
+export async function startRemote() {
+  if (!RELAY_URL) return log("tether: no relay configured (RELAY_EMBEDDED / RELAY_URL), the mobile app link is off");
+  if (EMBEDDED) {
+    try {
+      // Loaded only in this mode, so a remote-relay setup doesn't carry the relay code in memory.
+      const { startRelay, isLoopbackOrTailscale } = await import("@tether/relay");
+      await startRelay({ port: EMBEDDED_PORT, host: "0.0.0.0", dataDir: join(DATA_DIR, "relay"), allow: isLoopbackOrTailscale, log: (...a) => log("relay:", ...a) });
+      log(`tether: embedded relay on port ${EMBEDDED_PORT} (loopback + Tailscale only)${tailscaleIp() ? `; phone URL ws://${tailscaleIp()}:${EMBEDDED_PORT}` : "; Tailscale not connected yet"}`);
+    } catch (e) {
+      return log(`tether: embedded relay failed to start: ${(e as Error).message}`);
+    }
+  }
   waiterEvents.on("new", (w) => broadcast({ type: "waiter.new", waiter: w }, state.sessions[w.sessionId]?.muted ? undefined : pushFor(w)));
   waiterEvents.on("end", (e) => broadcast({ type: "waiter.end", ...e }));
   // Any state change: send a fresh snapshot to online phones, at most every 1.5 s.

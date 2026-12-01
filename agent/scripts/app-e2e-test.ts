@@ -57,8 +57,12 @@ const until = async (fn: () => unknown, ms = 8000) => {
   }
 };
 
-const relay = run("relay", [tsx, "src/main.ts"], join(root, "..", "relay"), { PORT: String(RELAY_PORT), HOST: "127.0.0.1", DATA_DIR: mkdtempSync(join(tmpdir(), "relay-test-")) });
-await until(() => logs.relay.includes("listening"));
+// --embedded: the relay runs inside the agent (the Tailscale setup) instead of as its own server.
+const embedded = process.argv.includes("--embedded");
+const relay = embedded
+  ? undefined
+  : run("relay", [tsx, "src/main.ts"], join(root, "..", "relay"), { PORT: String(RELAY_PORT), HOST: "127.0.0.1", DATA_DIR: mkdtempSync(join(tmpdir(), "relay-test-")) });
+if (relay) await until(() => logs.relay.includes("listening"));
 // --dist tests the built bundle (what the always-on service runs).
 const bridge = run("bridge", process.argv.includes("--dist") ? ["dist/bridge.js"] : [tsx, "src/bridge.ts"], root, {
   TELEGRAM_BOT_TOKEN: "123:abc",
@@ -69,7 +73,9 @@ const bridge = run("bridge", process.argv.includes("--dist") ? ["dist/bridge.js"
   WAIT_SECONDS: "20",
   AUTO_AWAY_MINUTES: "0",
   BRIDGE_DATA_DIR: mkdtempSync(join(tmpdir(), "bridge-test-")),
-  RELAY_URL: `ws://127.0.0.1:${RELAY_PORT}`,
+  ...(embedded
+    ? { RELAY_EMBEDDED: "1", RELAY_PORT: String(RELAY_PORT), RELAY_PUBLIC_URL: `ws://127.0.0.1:${RELAY_PORT}` }
+    : { RELAY_URL: `ws://127.0.0.1:${RELAY_PORT}` }),
   AGENT_NAME: "Test PC",
 });
 
@@ -190,7 +196,7 @@ try {
   console.error("bridge log:\n" + logs.bridge + "\nrelay log:\n" + logs.relay);
 } finally {
   bridge.kill();
-  relay.kill();
+  relay?.kill();
   tg.close();
   console.log(fails ? `\n${fails} failed` : "\nAll passed");
   process.exit(fails ? 1 : 0);

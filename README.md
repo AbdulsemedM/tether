@@ -20,27 +20,37 @@ Tether grew out of [claude-telegram-bridge](https://github.com/MuhidinM/claude-t
 | [`relay/`](relay/) | Small WebSocket server you host. Registers devices, pairs them, forwards encrypted messages, sends push notifications. Never sees chat content. |
 | [`app/`](app/) | React Native app (Expo SDK 58, Expo Router). |
 
-## Quick start (everything on one machine first)
+## Setup: PC + Android phone over Tailscale (no server needed)
 
+The relay runs inside the agent on your PC. Your phone reaches it through [Tailscale](https://tailscale.com), a free private network, from any Wi-Fi or mobile data. Nothing is exposed to the internet: the relay only accepts loopback and Tailscale addresses.
+
+**1. Tailscale.** Install it on the PC (tailscale.com/download) and on the phone (Play Store), and sign in to the **same account** on both.
+
+**2. The agent on the PC** (once; see [agent/README.md](agent/README.md) for the Telegram part):
 ```powershell
 npm install
-
-# 1. Relay
-npm run relay                       # ws://0.0.0.0:8080, data in relay/data
-
-# 2. Agent (see agent/README.md for the Telegram part and install.ps1)
-copy agent\.env.example agent\.env  # set TELEGRAM_*, and RELAY_URL=ws://<your-LAN-IP>:8080
+copy agent\.env.example agent\.env          # TELEGRAM_*, and keep RELAY_EMBEDDED=1
 copy agent\projects.example.json agent\projects.json
-npm run agent
-
-# 3. App
-npm run app                         # then press a / i, or scan with a development build
-npm run pair                        # shows the QR code to scan in the app
+cd agent; .\install.ps1                     # builds, installs hooks, starts at every logon
 ```
+If Windows Firewall asks about Node.js, allow it on **Private networks**.
 
-Push notifications and the camera need a **development build**, not Expo Go: `npx expo run:android` / `npx expo run:ios` in `app/`, or `npx eas-cli@latest build --profile development`. Push also needs an EAS project id (`npx eas-cli@latest init` in `app/`).
+**3. The Android app** (built in Expo's cloud; no Android Studio needed):
+```powershell
+cd app
+npx eas-cli@latest login
+npx eas-cli@latest init --id <your-expo-project-id>
+npx eas-cli@latest build --profile development --platform android
+```
+Open the link EAS prints on your phone and install the APK. Then start the JS server on the PC with `npx expo start --dev-client` and open it from the app. With Tailscale on, the phone can reach your PC from anywhere.
 
-For use away from home, run the relay on a small VPS behind TLS (Caddy: `relay.example.com { reverse_proxy localhost:8080 }`) and set `RELAY_URL=wss://relay.example.com`.
+For a standalone app that doesn't need the dev server, build `--profile preview` instead.
+
+**4. Pair.** On the PC run `npm run pair`, then scan the QR code in the app and check the fingerprints match.
+
+### Other ways to run the relay
+- **On a server:** `npm run relay` on a small VPS behind TLS (Caddy: `relay.example.com { reverse_proxy localhost:8080 }`), and in `agent/.env` set `RELAY_EMBEDDED=0` and `RELAY_URL=wss://relay.example.com`.
+- **Your own network address:** set `RELAY_PUBLIC_URL` in `agent/.env` to override the address put in the QR code.
 
 ## Light on your PC
 

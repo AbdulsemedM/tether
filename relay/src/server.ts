@@ -12,6 +12,17 @@ export interface RelayOptions {
   /** Replaced in tests. */
   push?: (token: string, hint: PushHint) => Promise<void>;
   log?: (...a: unknown[]) => void;
+  /** Only accept connections from these addresses (e.g. Tailscale + loopback when the relay runs on a PC). */
+  allow?: (ip: string) => boolean;
+}
+
+/** Loopback or Tailscale (100.64.0.0/10, fd7a:115c:a1e0::/48). For a relay embedded in the PC agent. */
+export function isLoopbackOrTailscale(ip: string): boolean {
+  const a = ip.replace(/^::ffff:/i, "");
+  if (a === "127.0.0.1" || a === "::1") return true;
+  const m = a.match(/^100\.(\d+)\./);
+  if (m) return Number(m[1]) >= 64 && Number(m[1]) <= 127;
+  return /^fd7a:115c:a1e0:/i.test(a);
 }
 
 const PAIR_CODE_TTL = 10 * 60_000;
@@ -34,6 +45,8 @@ export function startRelay(o: RelayOptions): Promise<{ server: Server; close: ()
     if (req.url === "/health") return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, v: PROTOCOL_VERSION }));
     res.writeHead(404).end();
   });
+  // Drop disallowed peers at the TCP level, before HTTP or WebSocket parsing.
+  if (o.allow) server.on("connection", (sock) => !o.allow!(sock.remoteAddress ?? "") && sock.destroy());
   const wss = new WebSocketServer({ server, maxPayload: 1 << 20 });
 
   const send = (ws: WebSocket | undefined, f: RelayFrame) => {

@@ -10,7 +10,7 @@ import { link, useLink } from '@/lib/link';
 
 export default function Home() {
   const t = useTheme();
-  const { status, agent, snapshot, waiters, error } = useLink();
+  const { status, agent, snapshot, waiters, error, relay } = useLink();
   const [refreshing, setRefreshing] = useState(false);
 
   if (status === 'loading') return <ActivityIndicator style={{ flex: 1 }} />;
@@ -56,6 +56,16 @@ export default function Home() {
           )}
         </Card>
         {!!error && <Banner text={error} kind="danger" />}
+        {status === 'offline' && (
+          <Banner
+            text={
+              relay && /^wss?:\/\/100\./.test(relay)
+                ? "Can't reach your PC. Check that Tailscale is on, on this phone and on the PC, and that the PC is awake."
+                : "Can't reach the relay. Check your internet connection."
+            }
+          />
+        )}
+        {status === 'online' && agent && !agent.online && <Banner text="Your PC is offline or the Tether agent isn't running." />}
 
         {/* What needs you */}
         {waiters.length > 0 && (

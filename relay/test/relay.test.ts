@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { WebSocket } from "ws";
 import { PROTOCOL_VERSION, generateKeyPair, seal, open, type ClientFrame, type RelayFrame, type PushHint, type AgentMessage } from "@tether/protocol";
-import { startRelay } from "../src/server.ts";
+import { startRelay, isLoopbackOrTailscale } from "../src/server.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "tether-relay-"));
 const pushes: { token: string; hint: PushHint }[] = [];
@@ -108,6 +108,24 @@ test("register, pair, send sealed messages, and push when the app is offline", a
 
   agent.ws.close();
   app2.ws.close();
+});
+
+test("isLoopbackOrTailscale only lets in loopback and the Tailscale ranges", () => {
+  for (const ip of ["127.0.0.1", "::1", "::ffff:127.0.0.1", "100.64.0.1", "100.101.102.103", "100.127.255.255", "fd7a:115c:a1e0::1"]) assert.ok(isLoopbackOrTailscale(ip), ip);
+  for (const ip of ["192.168.1.5", "10.0.0.2", "100.63.0.1", "100.128.0.1", "8.8.8.8", "::ffff:192.168.1.5", "fe80::1", ""]) assert.ok(!isLoopbackOrTailscale(ip), ip);
+});
+
+test("an allow-list drops other addresses before any handshake", async () => {
+  const d = mkdtempSync(join(tmpdir(), "tether-relay-allow-"));
+  const r = await startRelay({ port: 0, host: "127.0.0.1", dataDir: d, log: () => {}, allow: () => false });
+  const ws = new WebSocket(`ws://127.0.0.1:${(r.server.address() as AddressInfo).port}`);
+  const outcome = await new Promise<string>((res) => {
+    ws.once("open", () => res("open"));
+    ws.once("error", () => res("error"));
+  });
+  assert.equal(outcome, "error");
+  await r.close();
+  rmSync(d, { recursive: true, force: true });
 });
 
 test("rejects bad tokens, old protocol versions and code guessing", async () => {

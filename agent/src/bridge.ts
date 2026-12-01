@@ -287,7 +287,7 @@ bot.start({
     console.log(`Telegram bot @${me.username} running. Away mode: ${state.away ? "ON" : "OFF"}`);
     if (!config.allowedUserId) console.log("TELEGRAM_USER_ID not set: send /start to the bot to get it.");
     startAutoAway();
-    startRemote();
+    void startRemote();
     void refreshTopics();
     setInterval(() => void refreshTopics(), 5 * 60_000).unref();
   },
