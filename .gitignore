@@ -15,3 +15,8 @@ app/android/
 *.key
 *.mobileprovision
 dist/
+
+# Firebase / push credentials: never commit (google-services.json reaches EAS builds as a file env var)
+google-services.json
+*firebase-adminsdk*.json
+*service-account*.json
