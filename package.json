@@ -1,27 +1,14 @@
 {
-  "name": "claude-telegram-bridge",
-  "version": "1.0.0",
+  "name": "tether",
+  "private": true,
+  "description": "Drive Claude Code on your PC from your phone: PC agent, relay server and mobile app.",
+  "workspaces": ["protocol", "agent", "relay", "app"],
   "scripts": {
-    "start": "tsx src/bridge.ts",
-    "typecheck": "tsc",
-    "hooks:install": "node scripts/install-hooks.mjs",
-    "hooks:remove": "node scripts/install-hooks.mjs --remove"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "description": "",
-  "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.3.326",
-    "@grammyjs/auto-retry": "^2.0.2",
-    "dotenv": "^18.0.10",
-    "grammy": "^1.46.0"
-  },
-  "devDependencies": {
-    "@types/node": "^26.6.6",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
-  },
-  "type": "module",
-  "private": true
+    "agent": "npm run start -w @tether/agent",
+    "relay": "npm run start -w @tether/relay",
+    "app": "npm run start -w @tether/app",
+    "pair": "npm run pair -w @tether/agent",
+    "typecheck": "npm run typecheck -w @tether/protocol -w @tether/agent -w @tether/relay -w @tether/app",
+    "test": "npm test -w @tether/protocol -w @tether/relay -w @tether/agent"
+  }
 }

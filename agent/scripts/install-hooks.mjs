@@ -39,7 +39,7 @@ for (const [event] of events) {
       hooks: (g.hooks ?? []).filter((h) => {
         const c = String(h.command ?? "");
         // This install's exact command, or an older install of this bridge in a folder of the same name.
-        return c !== command && !(c.includes("hook.mjs") && c.includes("claude-telegram-bridge"));
+        return c !== command && !(c.includes("hook.mjs") && (c.includes("claude-telegram-bridge") || c.includes("tether")));
       }),
     }))
     .filter((g) => g.hooks.length);

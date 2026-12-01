@@ -1,5 +1,6 @@
 // End-to-end test with a fake Telegram API: hooks -> bridge -> "Telegram" -> replies -> hook output.
 // Run: node scripts/e2e-test.mjs
+import { createRequire } from "node:module";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from "node:fs";
@@ -56,7 +57,7 @@ const env = {
   AUTO_AWAY_MINUTES: "0",
   BRIDGE_DATA_DIR: mkdtempSync(join(tmpdir(), "bridge-test-")),
 };
-const br = spawn(process.execPath, [join(root, "node_modules/tsx/dist/cli.mjs"), "src/bridge.ts"], { cwd: root, env });
+const br = spawn(process.execPath, [createRequire(import.meta.url).resolve("tsx/cli"), "src/bridge.ts"], { cwd: root, env });
 let log = "";
 br.stdout.on("data", (d) => (log += d));
 br.stderr.on("data", (d) => (log += d));

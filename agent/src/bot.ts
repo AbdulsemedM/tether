@@ -1,6 +1,8 @@
 import { Bot, InlineKeyboard, GrammyError, type Context } from "grammy";
 import { autoRetry } from "@grammyjs/auto-retry";
 import { randomBytes } from "node:crypto";
+import { EventEmitter } from "node:events";
+import type { Answer, WaiterView } from "@tether/protocol";
 import { config, loadProjects } from "./config.js";
 import { state, save, recentSessions, resolveId, isBusy, type Session } from "./state.js";
 import { esc, md, fold, mdChunks, header, chatName, chatTitle, toPlain, toolAction, toolSummary, cut, wellFormed, topicColor, DANGEROUS, type StatusKey } from "./format.js";
@@ -47,8 +49,14 @@ type Waiter = {
   html?: string;
   /** Buttons to keep after answering (e.g. "Show full"). */
   keepKb?: InlineKeyboard;
+  /** What the Tether app shows for this waiter. */
+  view?: WaiterView;
 };
 const waiters = new Map<string, Waiter>();
+
+/** Waiters opening and closing, for the Tether app link (src/remote.ts). */
+export const waiterEvents = new EventEmitter<{ new: [WaiterView]; end: [{ id: string; sessionId: string; outcome: string }] }>();
+export const listWaiters = () => [...waiters.values()].flatMap((w) => (w.view ? [w.view] : []));
 
 function pendingFor(sessionId: string): Waiter | undefined {
   let last: Waiter | undefined;
@@ -79,10 +87,13 @@ function wait<T>(w: Omit<Waiter, "resolve">, signal?: AbortSignal): Promise<T | 
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      // The live entry: moveSession may have changed its session id since it was created.
+      const entry = waiters.get(w.id);
       waiters.delete(w.id);
       log(`waiter ${w.kind} ${w.sessionId.slice(0, 8)} ended: ${why}`);
       // Show what happened in place of the buttons, so old pings don't look like they still need you.
       const out = outcome ?? (why === "timeout" ? TIMEOUT_OUTCOME[w.kind] : DEFAULT_OUTCOME[why]);
+      if (w.view) waiterEvents.emit("end", { id: w.id, sessionId: entry?.sessionId ?? w.sessionId, outcome: toPlain(out ?? why) });
       if (w.msgId) {
         const kb = w.keepKb?.inline_keyboard.length ? w.keepKb : undefined;
         const edit = out && w.html
@@ -97,6 +108,7 @@ function wait<T>(w: Omit<Waiter, "resolve">, signal?: AbortSignal): Promise<T | 
     signal?.addEventListener("abort", () => done(null, "hook connection closed"));
     waiters.set(w.id, { ...w, resolve: done });
     log(`waiter ${w.kind} ${w.sessionId.slice(0, 8)} waiting`);
+    if (w.view) waiterEvents.emit("new", w.view);
   });
 }
 
@@ -107,7 +119,11 @@ export function cancelWaiters(sessionId: string, why: string) {
 
 /** Move waiters and message routing from an old session id to a new one (app restarted the chat). */
 export function moveSession(oldId: string, newId: string) {
-  for (const w of waiters.values()) if (w.sessionId === oldId) w.sessionId = newId;
+  for (const w of waiters.values())
+    if (w.sessionId === oldId) {
+      w.sessionId = newId;
+      if (w.view) w.view.sessionId = newId;
+    }
   for (const [k, v] of Object.entries(state.msgMap)) if (v === oldId) state.msgMap[k] = newId;
   if (state.current === oldId) state.current = newId;
   if (state.pinned === oldId) state.pinned = newId;
@@ -262,11 +278,12 @@ function replyButtons(id: string): InlineKeyboard {
 }
 
 /** Session finished: show its last message and wait for your next instruction. */
-export async function askReply(s: Session, lastMessage: string, signal?: AbortSignal, after?: string): Promise<string | null> {
+export async function askReply(s: Session, lastMessage: string, signal?: AbortSignal, after?: string, files: string[] = []): Promise<string | null> {
   const id = shortId();
+  const view: WaiterView = { id, sessionId: s.id, kind: "reply", createdAt: Date.now(), lastMessage: cut(lastMessage, 20000), filesChanged: files, quickReplies: config.quickReplies };
   const tip = topicsOn ? "↩️ Type here to continue this chat, or tap a button." : "↩️ Reply to this message to continue the chat, or tap a button.";
   const r = await sendText(s, "done", lastMessage, { kb: replyButtons(id), after, footer: hint("reply", tip) });
-  return wait<string>({ id, sessionId: s.id, kind: "reply", msgId: r?.msg.message_id, html: r?.html, keepKb: r?.keepKb }, signal);
+  return wait<string>({ id, sessionId: s.id, kind: "reply", msgId: r?.msg.message_id, html: r?.html, keepKb: r?.keepKb, view }, signal);
 }
 
 /** Finished, but not waiting (e.g. the chat still has background work running). */
@@ -284,7 +301,8 @@ export async function askPermission(s: Session, toolName: string, input: any, si
   const footer = hint("perm", "Or reply with a reason to deny.");
   const html = `<b>${esc(toolAction(toolName))}</b>${risky ? "  ⚠️" : ""}\n${toolSummary(toolName, input)}${footer ? `\n\n<i>${footer}</i>` : ""}`;
   const r = await sendFor(s, "perm", html, { kb });
-  const a = await wait<PermissionAnswer & { all?: boolean }>({ id, sessionId: s.id, kind: "permission", msgId: r?.msg.message_id, html: r?.html }, signal);
+  const view: WaiterView = { id, sessionId: s.id, kind: "permission", createdAt: Date.now(), tool: toolName, summary: toPlain(toolSummary(toolName, input)), risky };
+  const a = await wait<PermissionAnswer & { all?: boolean }>({ id, sessionId: s.id, kind: "permission", msgId: r?.msg.message_id, html: r?.html, view }, signal);
   if (a && "all" in a && a.all) {
     s.autoAllow = [...new Set([...(s.autoAllow ?? []), toolName])];
     save();
@@ -314,13 +332,43 @@ export async function askQuestions(s: Session, questions: Question[], signal?: A
       extra: questions.length > 1 ? `${n + 1} of ${questions.length}` : "",
     });
     const a = await wait<string>(
-      { id, sessionId: s.id, kind: "question", options: q.options.map((o) => o.label), multi: !!q.multiSelect, picked: new Set(), msgId: r?.msg.message_id, html: r?.html },
+      {
+        id, sessionId: s.id, kind: "question", options: q.options.map((o) => o.label), multi: !!q.multiSelect, picked: new Set(), msgId: r?.msg.message_id, html: r?.html,
+        view: { id, sessionId: s.id, kind: "question", createdAt: Date.now(), question: q, index: n + 1, total: questions.length },
+      },
       signal,
     );
     if (a === null) return null;
     answers[q.question] = a;
   }
   return answers;
+}
+
+/**
+ * Answer a waiter from the Tether app. Same results as the Telegram buttons; whichever answers
+ * first wins. Returns an error message, or null when it worked.
+ */
+export function answerWaiter(id: string, a: Answer): string | null {
+  const w = waiters.get(id);
+  if (!w) return "Already answered or expired.";
+  if (w.kind !== a.kind) return `That is a ${w.kind}, not a ${a.kind}.`;
+  if (a.kind === "reply") {
+    if ("stop" in a) w.resolve(null, "Done button", "✓ <i>Let it stop (from the app)</i>");
+    else w.resolve(a.text, "answered", `↩️ <i>You replied from the app: ${quote(a.text)}</i>`);
+  } else if (a.kind === "permission") {
+    if (a.allow && a.always && !w.view?.risky) w.resolve({ behavior: "allow", all: true }, "answered", "♾ <i>Allowed for the rest of this chat (from the app)</i>");
+    else if (a.allow) w.resolve({ behavior: "allow" }, "answered", "✅ <i>Allowed from the app</i>");
+    else
+      w.resolve(
+        { behavior: "deny", message: a.message ? `The user denied this and said: ${a.message}` : "The user denied this from the Tether app." },
+        "answered",
+        `⛔ <i>Denied from the app${a.message ? `: ${quote(a.message)}` : ""}</i>`,
+      );
+  } else {
+    const text = "labels" in a ? a.labels.join(", ") : a.text;
+    w.resolve(text, "answered", `☑ <i>Answered from the app: ${esc(text || "nothing")}</i>`);
+  }
+  return null;
 }
 
 // ---------- away mode ----------

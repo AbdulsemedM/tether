@@ -8,6 +8,7 @@ import {
 } from "./bot.js";
 import { newSession, lateReply, stop, runningIds } from "./runner.js";
 import { startAutoAway, isAway } from "./idle.js";
+import { startRemote, startPairing } from "./remote.js";
 
 type HookInput = {
   hook_event_name: string;
@@ -195,7 +196,8 @@ async function handleHook(h: HookInput, signal: AbortSignal): Promise<object> {
         await notifyFinished(s, last, filesChanged(editedFiles(lines), s.cwd));
         return {};
       }
-      const reply = await askReply(s, last, signal, filesChanged(editedFiles(lines), s.cwd));
+      const files = editedFiles(lines);
+      const reply = await askReply(s, last, signal, filesChanged(files, s.cwd), files);
       if (reply === null) return {};
       touch(s.id, h.cwd, { busy: true });
       return { decision: "block", reason: `The user replied from Telegram: ${reply}` };
@@ -233,7 +235,20 @@ function readBody(req: IncomingMessage): Promise<string> {
 }
 
 const server = createServer(async (req, res) => {
-  if (req.method !== "POST" || req.url !== "/hook" || req.headers["x-bridge-secret"] !== config.secret) {
+  if (req.method !== "POST" || req.headers["x-bridge-secret"] !== config.secret) {
+    res.writeHead(404).end();
+    return;
+  }
+  // `npm run pair`: make a QR code link for the Tether app.
+  if (req.url === "/pair") {
+    try {
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(await startPairing()));
+    } catch (e) {
+      res.writeHead(409, { "content-type": "application/json" }).end(JSON.stringify({ error: (e as Error).message }));
+    }
+    return;
+  }
+  if (req.url !== "/hook") {
     res.writeHead(404).end();
     return;
   }
@@ -272,6 +287,7 @@ bot.start({
     console.log(`Telegram bot @${me.username} running. Away mode: ${state.away ? "ON" : "OFF"}`);
     if (!config.allowedUserId) console.log("TELEGRAM_USER_ID not set: send /start to the bot to get it.");
     startAutoAway();
+    startRemote();
     void refreshTopics();
     setInterval(() => void refreshTopics(), 5 * 60_000).unref();
   },

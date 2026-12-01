@@ -2,3 +2,15 @@ node_modules/
 .env
 data/
 projects.json
+
+# Expo
+app/.expo/
+app/dist/
+app/web-build/
+app/ios/
+app/android/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision

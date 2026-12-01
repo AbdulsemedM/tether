@@ -94,9 +94,12 @@ function writeNow() {
 }
 
 let saveTimer: NodeJS.Timeout | undefined;
+/** Called after any state change (the Tether app link uses it to push fresh snapshots). */
+export const onChange = new Set<() => void>();
 export function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(writeNow, 200);
+  for (const f of onChange) f();
 }
 process.on("exit", () => {
   if (saveTimer) writeNow();

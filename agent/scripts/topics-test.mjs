@@ -1,5 +1,6 @@
 // Threaded mode: one Telegram topic per chat. Fake Telegram with has_topics_enabled = true.
 // Run: node scripts/topics-test.mjs
+import { createRequire } from "node:module";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
@@ -51,7 +52,7 @@ const env = {
   ...process.env, TELEGRAM_BOT_TOKEN: "1:a", TELEGRAM_USER_ID: String(ME), BRIDGE_SECRET: SECRET, BRIDGE_PORT: String(BRIDGE_PORT),
   TELEGRAM_API_ROOT: `http://127.0.0.1:${TG_PORT}`, BRIDGE_DATA_DIR: dir, AUTO_AWAY_MINUTES: "0", WAIT_SECONDS: "30",
 };
-const br = spawn(process.execPath, [join(root, "node_modules/tsx/dist/cli.mjs"), "src/bridge.ts"], { cwd: root, env });
+const br = spawn(process.execPath, [createRequire(import.meta.url).resolve("tsx/cli"), "src/bridge.ts"], { cwd: root, env });
 let log = "";
 br.stdout.on("data", (d) => (log += d));
 br.stderr.on("data", (d) => (log += d));

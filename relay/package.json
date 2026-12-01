@@ -1,0 +1,23 @@
+{
+  "name": "@tether/relay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pairs Tether agents with phones and forwards their end-to-end encrypted messages. Sends push notifications.",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "dev": "tsx watch src/main.ts",
+    "typecheck": "tsc",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@tether/protocol": "*",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/ws": "^8.18.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

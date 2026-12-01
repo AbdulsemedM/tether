@@ -4,7 +4,9 @@
 param([switch]$Uninstall)
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
-$taskName = "ClaudeTelegramBridge"
+$taskName = "TetherAgent"
+# Remove the logon task of an install from before the rename.
+if (-not $Uninstall) { try { Unregister-ScheduledTask -TaskName "ClaudeTelegramBridge" -Confirm:$false -ErrorAction Stop } catch {} }
 
 # Stops a running bridge (its restart loop first, then node), so the new code can start.
 function Stop-Bridge {
