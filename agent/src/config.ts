@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { readFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -53,8 +53,33 @@ export function isExcluded(cwd?: string): boolean {
 
 export type Projects = Record<string, string>;
 
+/**
+ * Projects you can start chats in, from projects.json (re-read every time, so edits apply at once):
+ *   { "webapp": "C:/code/webapp" }      one project by name
+ *   { "*": "D:/Portfolio" }             every folder inside D:/Portfolio, named after the folder
+ *   { "*": ["D:/Portfolio", "E:/work"] } several such folders
+ * Named entries win over scanned ones with the same name.
+ */
 export function loadProjects(): Projects {
   const file = join(ROOT, "projects.json");
   if (!existsSync(file)) return {};
-  return JSON.parse(readFileSync(file, "utf8"));
+  let raw: Record<string, string | string[]>;
+  try {
+    raw = JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    console.error(`projects.json is not valid JSON: ${(e as Error).message}`);
+    return {};
+  }
+  const out: Projects = {};
+  const roots = raw["*"] === undefined ? [] : Array.isArray(raw["*"]) ? raw["*"] : [raw["*"]];
+  for (const root of roots) {
+    try {
+      for (const d of readdirSync(root, { withFileTypes: true }))
+        if (d.isDirectory() && !d.name.startsWith(".") && d.name !== "node_modules") out[d.name] = join(root, d.name);
+    } catch {
+      console.error(`projects.json: can't read folder ${root}`);
+    }
+  }
+  for (const [name, dir] of Object.entries(raw)) if (name !== "*" && typeof dir === "string") out[name] = dir;
+  return out;
 }

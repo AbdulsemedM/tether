@@ -30,7 +30,7 @@ The relay runs inside the agent on your PC. Your phone reaches it through [Tails
 ```powershell
 npm install
 copy agent\.env.example agent\.env          # keep RELAY_EMBEDDED=1; Telegram is optional
-copy agent\projects.example.json agent\projects.json
+copy agent\projects.example.json agent\projects.json   # {"*": "D:/Portfolio"} = every folder in it
 cd agent; .\install.ps1                     # builds, installs hooks, starts at every logon
 ```
 If Windows Firewall asks about Node.js, allow it on **Private networks**.
