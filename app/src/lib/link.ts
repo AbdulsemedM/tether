@@ -39,6 +39,8 @@ class Link {
   private ws?: WebSocket;
   private backoff = 1000;
   private retry?: ReturnType<typeof setTimeout>;
+  /** In the background on purpose: don't reconnect until the app is opened again. */
+  private paused = false;
   private requests = new Map<string, (r: Result) => void>();
   private pairing?: { link: PairingLink; resolve: () => void; reject: (e: Error) => void };
   /** Answers from notification buttons, sent once we're connected. */
@@ -58,9 +60,22 @@ class Link {
 
   async init() {
     this.id = await loadIdentity();
-    // Back in the foreground: the OS may have killed the socket while we were away.
     AppState.addEventListener('change', (s) => {
-      if (s !== 'active' || !this.id.agent) return;
+      if (!this.id.agent || this.pairing) return;
+      // In the background, disconnect on purpose: the relay then knows the app is closed and sends
+      // push notifications instead of messages nobody would see. (Android can keep a socket open
+      // for minutes after you switch apps, which would swallow the pushes.)
+      if (s === 'background') {
+        this.paused = true;
+        clearTimeout(this.retry);
+        const ws = this.ws;
+        this.ws = undefined;
+        ws?.close();
+        return;
+      }
+      // Back in the foreground: reconnect, or refresh if the socket survived.
+      if (s !== 'active') return;
+      this.paused = false;
       if (!this.ws || this.ws.readyState > WebSocket.OPEN) this.connect();
       else this.send({ type: 'sync' });
     });
@@ -88,7 +103,7 @@ class Link {
       if (f) void this.onFrame(f);
     };
     ws.onclose = () => {
-      if (this.ws !== ws) return;
+      if (this.ws !== ws || this.paused) return;
       if (this.id.agent) this.set({ status: 'offline' });
       this.retry = setTimeout(() => this.connect(), this.backoff);
       this.backoff = Math.min(this.backoff * 2, 30_000);
