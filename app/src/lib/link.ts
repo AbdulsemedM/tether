@@ -7,7 +7,7 @@ import { AppState } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import {
   PROTOCOL_VERSION, decodeFrame, seal, open, setRandomSource,
-  type AgentMessage, type AppMessage, type Answer, type ClientFrame, type PairingLink, type RelayFrame, type WaiterView,
+  type AgentMessage, type AppMessage, type Answer, type ClientFrame, type PairingLink, type RelayFrame, type TimelineEvent, type WaiterView,
 } from '@tether/protocol';
 import { clearIdentity, loadIdentity, saveIdentity, type Identity } from './identity';
 
@@ -24,6 +24,8 @@ export interface LinkState {
   snapshot?: Snapshot;
   /** What chats are waiting on you, newest last. */
   waiters: WaiterView[];
+  /** Live view of watched chats (by session id), oldest first. */
+  timelines: Record<string, TimelineEvent[]>;
   /** Last thing that went wrong, for a banner. */
   error?: string;
   /** Relay URL; a Tailscale address (ws://100.x…) means the phone needs Tailscale switched on. */
@@ -33,7 +35,9 @@ export interface LinkState {
 type Result = { ok: boolean; message: string };
 
 class Link {
-  private state: LinkState = { status: 'loading', waiters: [] };
+  private state: LinkState = { status: 'loading', waiters: [], timelines: {} };
+  /** The chat whose live view is open, re-requested after every reconnect. */
+  private watching?: string;
   private listeners = new Set<() => void>();
   private id!: Identity;
   private ws?: WebSocket;
@@ -135,6 +139,7 @@ class Link {
         if (this.pushToken) this.frame({ t: 'push.token', ...this.pushToken });
         this.send({ type: 'sync' });
         for (const m of this.queued.splice(0)) this.send(m);
+        if (this.watching) this.send({ type: 'session.watch', sessionId: this.watching });
         return;
       }
       case 'paired': {
@@ -196,6 +201,19 @@ class Link {
         return this.set({ waiters: [...this.state.waiters.filter((w) => w.id !== m.waiter.id), m.waiter] });
       case 'waiter.end':
         return this.set({ waiters: this.state.waiters.filter((w) => w.id !== m.id) });
+      case 'timeline': {
+        // Upsert by id: a finished tool call updates its running event.
+        const list = m.reset ? [] : [...(this.state.timelines[m.sessionId] ?? [])];
+        const index = new Map(list.map((e, i) => [e.id, i]));
+        for (const ev of m.events) {
+          const i = index.get(ev.id);
+          if (i === undefined) {
+            index.set(ev.id, list.length);
+            list.push(ev);
+          } else list[i] = { ...list[i], ...ev };
+        }
+        return this.set({ timelines: { ...this.state.timelines, [m.sessionId]: list.slice(-300) } });
+      }
       case 'away':
         if (this.state.snapshot) this.set({ snapshot: { ...this.state.snapshot, away: m.on } });
         return;
@@ -215,7 +233,7 @@ class Link {
     this.pairing = undefined;
     this.id = { keys: this.id.keys, relay: this.id.relay, deviceId: this.id.deviceId, token: this.id.token };
     await saveIdentity(this.id);
-    this.set({ status: 'unpaired', agent: undefined, snapshot: undefined, waiters: [], error });
+    this.set({ status: 'unpaired', agent: undefined, snapshot: undefined, waiters: [], timelines: {}, error });
   }
 
   // ---------- API for screens ----------
@@ -272,6 +290,18 @@ class Link {
       this.requests.set(req, (r) => (clearTimeout(timer), resolve(r)));
       this.send({ ...m, req });
     });
+  }
+
+  /** Open the live view of a chat (one at a time). */
+  watch(sessionId: string) {
+    this.watching = sessionId;
+    if (this.state.status === 'online') this.send({ type: 'session.watch', sessionId });
+  }
+
+  unwatch(sessionId: string) {
+    if (this.watching !== sessionId) return;
+    this.watching = undefined;
+    if (this.state.status === 'online') this.send({ type: 'session.unwatch', sessionId });
   }
 
   answer(waiterId: string, answer: Answer) {

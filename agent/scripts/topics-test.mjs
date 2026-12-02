@@ -49,7 +49,7 @@ await new Promise((r) => tg.listen(TG_PORT, "127.0.0.1", r));
 
 const dir = mkdtempSync(join(tmpdir(), "bridge-topics-"));
 const env = {
-  ...process.env, TELEGRAM_BOT_TOKEN: "1:a", TELEGRAM_USER_ID: String(ME), BRIDGE_SECRET: SECRET, BRIDGE_PORT: String(BRIDGE_PORT),
+  ...process.env, TELEGRAM_BOT_TOKEN: "1:a", TELEGRAM_USER_ID: String(ME), BRIDGE_SECRET: SECRET, BRIDGE_PORT: String(BRIDGE_PORT), RELAY_EMBEDDED: "0", RELAY_URL: "",
   TELEGRAM_API_ROOT: `http://127.0.0.1:${TG_PORT}`, BRIDGE_DATA_DIR: dir, AUTO_AWAY_MINUTES: "0", WAIT_SECONDS: "30",
 };
 const br = spawn(process.execPath, [createRequire(import.meta.url).resolve("tsx/cli"), "src/bridge.ts"], { cwd: root, env });

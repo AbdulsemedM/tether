@@ -1,8 +1,9 @@
-import { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { sessionStatus } from '@/components/session-row';
-import { Button, Card, ChatSquare, Dot, T, ago } from '@/components/ui';
+import { Timeline, currentActivity } from '@/components/timeline';
+import { Button, ChatSquare, Dot, T, ago } from '@/components/ui';
 import { WaiterCard } from '@/components/waiter-card';
 import { Radius, Space } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -11,11 +12,26 @@ import { link, useLink } from '@/lib/link';
 export default function Session() {
   const t = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { snapshot, waiters } = useLink();
+  const { snapshot, waiters, timelines, status } = useLink();
   const s = snapshot?.sessions.find((x) => x.id === id);
   const mine = waiters.filter((w) => w.sessionId === id);
+  const events = timelines[id];
   const [text, setText] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+
+  // Follow this chat live while the screen is open (the PC only reads its transcript meanwhile).
+  useEffect(() => {
+    link.watch(id);
+    return () => link.unwatch(id);
+  }, [id]);
+
+  // Keep the newest step in view, unless you scrolled up to read.
+  const scroll = useRef<ScrollViewInstance>(null);
+  const atBottom = useRef(true);
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+    atBottom.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 80;
+  };
 
   if (!s)
     return (
@@ -25,6 +41,7 @@ export default function Session() {
     );
 
   const st = sessionStatus(s, t);
+  const activity = s.busy || s.running ? currentActivity(events) : undefined;
 
   async function send(force = false) {
     if (!s || !text.trim()) return;
@@ -51,28 +68,33 @@ export default function Session() {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
       <Stack.Screen options={{ title: s.title }} />
-      <ScrollView contentContainerStyle={{ padding: Space.lg, gap: Space.lg }}>
-        <View style={{ gap: Space.xs }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: Space.sm }}>
-            <ChatSquare color={s.color} size={14} />
-            <T kind="heading" style={{ flex: 1 }}>{s.project}</T>
-            <T kind="small" muted>{ago(s.lastActive)}</T>
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: Space.sm }}>
-            <Dot color={st.color} />
-            <T kind="small" style={{ color: st.color }}>{st.label}</T>
-          </View>
-          <T kind="small" muted selectable>{s.cwd}</T>
+
+      {/* Status strip: project, state, and what Claude is doing right now. */}
+      <View style={{ paddingHorizontal: Space.lg, paddingBottom: Space.sm, gap: 4, borderBottomWidth: 0.5, borderBottomColor: t.border }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: Space.sm }}>
+          <ChatSquare color={s.color} size={12} />
+          <T kind="small" style={{ flex: 1, fontWeight: '600' }} numberOfLines={1}>{s.project}</T>
+          <Dot color={st.color} />
+          <T kind="small" style={{ color: st.color }}>{st.label}</T>
+          <T kind="small" muted>· {ago(s.lastActive)}</T>
         </View>
-
-        {mine.map((w) => <WaiterCard key={w.id} waiter={w} />)}
-
-        {!mine.length && !!s.lastMessage && (
-          <Card>
-            <T kind="label" muted>Claude's last message</T>
-            <T selectable>{s.lastMessage}</T>
-          </Card>
+        {!!activity && (
+          <T kind="small" numberOfLines={1} style={{ color: t.accent }}>
+            ⏳ {activity}
+          </T>
         )}
+      </View>
+
+      <ScrollView
+        ref={scroll}
+        onScroll={onScroll}
+        scrollEventThrottle={100}
+        onContentSizeChange={() => atBottom.current && scroll.current?.scrollToEnd({ animated: false })}
+        contentContainerStyle={{ padding: Space.lg, gap: Space.lg }}>
+        <Timeline events={events} loading={status === 'online'} />
+        {/* Fallback while the live view loads, or if the transcript can't be read. */}
+        {!events?.length && !!s.lastMessage && <T muted selectable>{s.lastMessage}</T>}
+        {mine.map((w) => <WaiterCard key={w.id} waiter={w} />)}
 
         <View style={{ flexDirection: 'row', gap: Space.sm }}>
           {s.running && <Button title="⏹ Stop" kind="danger" small style={{ flex: 1 }} busy={busy === 'stop'} onPress={() => act('stop', () => link.request({ type: 'session.stop', sessionId: s.id }))} />}

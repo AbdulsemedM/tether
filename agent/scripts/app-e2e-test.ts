@@ -4,7 +4,7 @@
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync, appendFileSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -67,7 +67,9 @@ if (relay) await until(() => logs.relay.includes("listening"));
 // --dist tests the built bundle (what the always-on service runs).
 const bridge = run("bridge", process.argv.includes("--dist") ? ["dist/bridge.js"] : [tsx, "src/bridge.ts"], root, {
   // --no-telegram: the app-only setup (no bot token at all).
-  ...(noTelegram ? {} : { TELEGRAM_BOT_TOKEN: "123:abc", TELEGRAM_USER_ID: String(ME) }),
+  // Explicit either way, so a real agent/.env on this PC can't leak into the test.
+  ...(noTelegram ? { TELEGRAM_BOT_TOKEN: "", TELEGRAM_USER_ID: "" } : { TELEGRAM_BOT_TOKEN: "123:abc", TELEGRAM_USER_ID: String(ME) }),
+  FCM_SERVICE_ACCOUNT: "none",
   BRIDGE_SECRET: SECRET,
   BRIDGE_PORT: String(BRIDGE_PORT),
   TELEGRAM_API_ROOT: `http://127.0.0.1:${TG_PORT}`,
@@ -76,7 +78,7 @@ const bridge = run("bridge", process.argv.includes("--dist") ? ["dist/bridge.js"
   BRIDGE_DATA_DIR: mkdtempSync(join(tmpdir(), "bridge-test-")),
   ...(embedded
     ? { RELAY_EMBEDDED: "1", RELAY_PORT: String(RELAY_PORT), RELAY_PUBLIC_URL: `ws://127.0.0.1:${RELAY_PORT}` }
-    : { RELAY_URL: `ws://127.0.0.1:${RELAY_PORT}` }),
+    : { RELAY_EMBEDDED: "0", RELAY_URL: `ws://127.0.0.1:${RELAY_PORT}` }),
   AGENT_NAME: "Test PC",
 });
 
@@ -195,6 +197,29 @@ try {
   const snap2 = await app.next("snapshot", (m) => m.sessions.some((s) => s.id === A.session_id));
   const s = snap2.sessions.find((x) => x.id === A.session_id)!;
   check("snapshot lists the chat with title and project", s.title === "run the tests" && s.project === "alpha", JSON.stringify(s));
+
+  // ---- live view: the phone follows a chat's transcript ----
+  const tdir = mkdtempSync(join(tmpdir(), "transcript-"));
+  const tfile = join(tdir, "live.jsonl");
+  const J = (o: object) => JSON.stringify(o) + "\n";
+  writeFileSync(tfile, J({ type: "user", uuid: "u1", timestamp: new Date().toISOString(), message: { content: "make the login faster" } }) + J({ type: "assistant", uuid: "a1", timestamp: new Date().toISOString(), message: { content: [{ type: "text", text: "Looking at **auth.ts**." }] } }));
+  const B = { session_id: "bbbbbbbb-live", cwd: "C:\\work\\beta", transcript_path: tfile };
+  await local("/hook", { ...B, hook_event_name: "UserPromptSubmit", prompt: "make the login faster" });
+  app.send({ type: "session.watch", sessionId: B.session_id });
+  const first = await app.next("timeline", (m) => m.sessionId === B.session_id && m.reset);
+  check("watching a chat sends its recent steps", first.events.map((e) => e.text).join("|") === "make the login faster|Looking at **auth.ts**.", JSON.stringify(first.events));
+  appendFileSync(tfile, J({ type: "assistant", uuid: "a2", timestamp: new Date().toISOString(), message: { content: [{ type: "tool_use", id: "tool1", name: "Bash", input: { command: "npm test" } }] } }));
+  const live = await app.next("timeline", (m) => m.sessionId === B.session_id && !m.reset && m.events.some((e) => e.id === "tool1"));
+  check("new steps arrive live (a running tool)", live.events.find((e) => e.id === "tool1")?.status === "running", JSON.stringify(live.events));
+  appendFileSync(tfile, J({ type: "user", uuid: "u2", timestamp: new Date().toISOString(), message: { content: [{ type: "tool_result", tool_use_id: "tool1", content: "12 passing" }] } }));
+  const toolDone = await app.next("timeline", (m) => m.sessionId === B.session_id && m.events.some((e) => e.id === "tool1" && e.status === "done"));
+  check("…and the tool is marked done with its output", toolDone.events.find((e) => e.id === "tool1")?.output === "12 passing");
+  app.send({ type: "session.unwatch", sessionId: B.session_id });
+  await new Promise((r) => setTimeout(r, 300));
+  const count = app.msgs.length;
+  appendFileSync(tfile, J({ type: "assistant", uuid: "a3", timestamp: new Date().toISOString(), message: { content: [{ type: "text", text: "after unwatch" }] } }));
+  await new Promise((r) => setTimeout(r, 1200));
+  check("after unwatch nothing more is sent", !app.msgs.slice(count).some((m) => m.type === "timeline"));
   app.close();
 } catch (e) {
   fails++;

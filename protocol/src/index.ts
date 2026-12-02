@@ -157,8 +157,27 @@ export type Answer =
   | { kind: "question"; labels: string[] }
   | { kind: "question"; text: string };
 
+/**
+ * One step of a chat, read from its transcript, for the live view: something you said, something
+ * Claude wrote (Markdown), or a tool call with its status and the start of its output.
+ * A tool event is sent again under the same `id` when it finishes.
+ */
+export interface TimelineEvent {
+  id: string;
+  at: number;
+  kind: "user" | "assistant" | "tool";
+  text?: string;
+  /** tool: its name, and what it's doing in a few words ("Edit auth.ts", "npm test"). */
+  tool?: string;
+  summary?: string;
+  status?: "running" | "done" | "error";
+  output?: string;
+}
+
 /** Agent → app. */
 export type AgentMessage =
+  /** The live view of a watched chat. `reset`: replace what you have (first batch). */
+  | { type: "timeline"; sessionId: string; events: TimelineEvent[]; reset: boolean }
   | {
       type: "snapshot";
       agent: { name: string; version: string; platform: string };
@@ -182,6 +201,9 @@ export type AppMessage =
    */
   | { type: "pair.proof"; secret: string; name: string }
   | { type: "sync" }
+  /** Follow a chat live (the agent reads its transcript only while someone watches). */
+  | { type: "session.watch"; sessionId: string }
+  | { type: "session.unwatch"; sessionId: string }
   | { type: "answer"; waiterId: string; answer: Answer; req?: string }
   | { type: "session.new"; project: string; prompt: string; req?: string }
   /** Continue a chat that isn't waiting (runs in the background on the PC). */

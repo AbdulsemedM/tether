@@ -22,6 +22,32 @@ import { state, save, onChange, recentSessions, resolveId, type Session } from "
 import { chatTitle, project, cut, toPlain } from "./format.js";
 import { answerWaiter, cancelWaiters, listWaiters, log, setAway, waiterEvents, waitingKinds } from "./bot.js";
 import { newSession, lateReply, stop } from "./runner.js";
+import { TranscriptFollower, readTail, transcriptPath } from "./timeline.js";
+
+// ---------- live view: one transcript follower per (phone, chat) being watched ----------
+
+const following = new Map<string, TranscriptFollower>();
+const followKey = (peer: string, sessionId: string) => `${peer}|${sessionId}`;
+
+function startWatch(peer: string, sessionId: string) {
+  // A phone watches one chat at a time: drop its other followers.
+  stopWatches(peer);
+  const s = state.sessions[resolveId(sessionId) ?? ""];
+  if (!s) return;
+  const file = transcriptPath(s.id, s.cwd, s.transcript);
+  const { events, size } = readTail(file);
+  sendTo(peer, { type: "timeline", sessionId, events, reset: true });
+  following.set(followKey(peer, sessionId), new TranscriptFollower(file, size, (evs) => sendTo(peer, { type: "timeline", sessionId, events: evs, reset: false })));
+}
+
+/** Stop following for a phone (all chats, or one). */
+function stopWatches(peer: string, sessionId?: string) {
+  for (const [k, f] of following)
+    if (k.startsWith(`${peer}|`) && (!sessionId || k === followKey(peer, sessionId))) {
+      f.stop();
+      following.delete(k);
+    }
+}
 
 const EMBEDDED = process.env.RELAY_EMBEDDED === "1";
 const EMBEDDED_PORT = Number(process.env.RELAY_PORT || 8790);
@@ -132,6 +158,10 @@ async function handleApp(from: string, m: AppMessage) {
   switch (m.type) {
     case "sync":
       return sendTo(from, snapshot());
+    case "session.watch":
+      return startWatch(from, m.sessionId);
+    case "session.unwatch":
+      return stopWatches(from, m.sessionId);
     case "answer": {
       const err = answerWaiter(m.waiterId, m.answer);
       return reply(m.req, !err, err ?? "Sent.");
@@ -215,6 +245,7 @@ function onFrame(f: RelayFrame) {
       if (pending && f.peer.role === "app") unproven.add(f.peer.deviceId);
       return;
     case "unpaired":
+      stopWatches(f.peer);
       peers.delete(f.peer);
       delete me.trusted[f.peer];
       return saveIdentity(me);
@@ -222,6 +253,8 @@ function onFrame(f: RelayFrame) {
       const p = peers.get(f.peer);
       if (p) p.online = f.online;
       if (f.online) sendTo(f.peer, snapshot());
+      // Phone gone (closed the app, lost signal): stop reading transcripts for it.
+      else stopWatches(f.peer);
       return;
     }
     case "msg":

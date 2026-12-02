@@ -40,7 +40,7 @@ const dir = mkdtempSync(join(tmpdir(), "bridge-away-"));
 const idleFile = join(dir, "idle");
 writeFileSync(idleFile, "0");
 const env = {
-  ...process.env, TELEGRAM_BOT_TOKEN: "1:a", TELEGRAM_USER_ID: String(ME), BRIDGE_SECRET: SECRET, BRIDGE_PORT: String(BRIDGE_PORT),
+  ...process.env, TELEGRAM_BOT_TOKEN: "1:a", TELEGRAM_USER_ID: String(ME), BRIDGE_SECRET: SECRET, BRIDGE_PORT: String(BRIDGE_PORT), RELAY_EMBEDDED: "0", RELAY_URL: "",
   TELEGRAM_API_ROOT: `http://127.0.0.1:${TG_PORT}`, BRIDGE_DATA_DIR: dir, AUTO_AWAY_MINUTES: "10", BRIDGE_FAKE_IDLE_FILE: idleFile, WAIT_SECONDS: "60",
 };
 const br = spawn(process.execPath, [createRequire(import.meta.url).resolve("tsx/cli"), "src/bridge.ts"], { cwd: root, env });

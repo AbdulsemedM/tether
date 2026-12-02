@@ -50,6 +50,8 @@ const env = {
   TELEGRAM_BOT_TOKEN: "123:abc",
   TELEGRAM_USER_ID: String(ME),
   BRIDGE_SECRET: SECRET,
+  RELAY_EMBEDDED: "0", // a real agent/.env must not leak into tests
+  RELAY_URL: "",
   BRIDGE_PORT: String(BRIDGE_PORT),
   TELEGRAM_API_ROOT: `http://127.0.0.1:${TG_PORT}`,
   EXCLUDE_DIRS: "C:\\secret",
