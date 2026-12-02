@@ -40,8 +40,10 @@ export default function Session() {
       </View>
     );
 
-  const st = sessionStatus(s, t);
-  const activity = s.busy || s.running ? currentActivity(events) : undefined;
+  // A running step in the live view means Claude is working, even if the agent's busy flag was
+  // lost (e.g. the agent restarted in the middle of a turn).
+  const activity = currentActivity(events);
+  const st = activity && !s.waiting.length ? { label: 'Working…', color: t.accent } : sessionStatus(s, t);
 
   async function send(force = false) {
     if (!s || !text.trim()) return;
