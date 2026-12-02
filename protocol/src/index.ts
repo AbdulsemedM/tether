@@ -60,8 +60,12 @@ export type ClientFrame =
   | { t: "pair.start" }
   /** App: claim a code read from the QR code. */
   | { t: "pair.claim"; code: string }
-  /** App: Expo push token, so the relay can wake the phone. */
-  | { t: "push.token"; token: string }
+  /**
+   * App: push tokens, so the relay can wake the phone. `token` is the Expo push token; `fcmToken` is
+   * the raw Firebase token (Android), used when the relay sends through Firebase directly, which lets
+   * the app draw the notification itself, with Allow / Deny / Reply buttons.
+   */
+  | { t: "push.token"; token: string; fcmToken?: string }
   | { t: "unpair"; peer: string }
   | { t: "send"; to: string; box: SealedBox; push?: PushHint }
   | { t: "ping" };

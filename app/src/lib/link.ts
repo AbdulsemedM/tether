@@ -45,7 +45,7 @@ class Link {
   private pairing?: { link: PairingLink; resolve: () => void; reject: (e: Error) => void };
   /** Answers from notification buttons, sent once we're connected. */
   private queued: AppMessage[] = [];
-  private pushToken?: string;
+  private pushToken?: { token: string; fcmToken?: string };
 
   subscribe = (f: () => void) => {
     this.listeners.add(f);
@@ -71,6 +71,9 @@ class Link {
         const ws = this.ws;
         this.ws = undefined;
         ws?.close();
+        // Not "online" any more: anything sent before we're back (e.g. a notification's Allow
+        // button reopening the app) must wait in the queue, not go into a socket that isn't open.
+        this.set({ status: 'connecting' });
         return;
       }
       // Back in the foreground: reconnect, or refresh if the socket survived.
@@ -129,7 +132,7 @@ class Link {
         const a = this.id.agent && f.peers.find((p) => p.deviceId === this.id.agent!.deviceId);
         if (this.id.agent && !a) return this.forget('This PC unpaired the phone. Pair again.');
         this.set({ status: 'online', agent: a ? { name: a.name, publicKey: a.publicKey, online: !!a.online } : undefined, error: undefined });
-        if (this.pushToken) this.frame({ t: 'push.token', token: this.pushToken });
+        if (this.pushToken) this.frame({ t: 'push.token', ...this.pushToken });
         this.send({ type: 'sync' });
         for (const m of this.queued.splice(0)) this.send(m);
         return;
@@ -278,13 +281,16 @@ class Link {
   /** From a notification button: answer as soon as we're connected. */
   answerWhenReady(waiterId: string, answer: Answer) {
     const m: AppMessage = { type: 'answer', waiterId, answer };
-    if (this.state.status === 'online') this.send(m);
+    // Only send right away on a socket that is really open and authenticated; otherwise queue,
+    // and the queue is flushed as soon as the relay says `ready`.
+    if (this.state.status === 'online' && this.ws?.readyState === WebSocket.OPEN) this.send(m);
     else this.queued.push(m);
   }
 
-  setPushToken(token: string) {
-    this.pushToken = token;
-    this.frame({ t: 'push.token', token });
+  /** `fcmToken`: the raw Firebase token (Android), so the relay can send with action buttons. */
+  setPushToken(token: string, fcmToken?: string) {
+    this.pushToken = { token, fcmToken };
+    this.frame({ t: 'push.token', token, fcmToken });
   }
 
   get fingerprintKey() {

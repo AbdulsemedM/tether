@@ -4,6 +4,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { PROTOCOL_VERSION, decodeFrame, type ClientFrame, type RelayFrame, type PushHint, type ErrorCode } from "@tether/protocol";
 import { Store, peerInfo, type Device } from "./store.ts";
 import { sendPush } from "./push.ts";
+export { fcmSender } from "./push.ts";
 
 export interface RelayOptions {
   port: number;
@@ -11,6 +12,11 @@ export interface RelayOptions {
   dataDir: string;
   /** Replaced in tests. */
   push?: (token: string, hint: PushHint) => Promise<void>;
+  /**
+   * Send through Firebase directly (see fcmSender in push.ts). Used for phones that registered a
+   * Firebase token; others still go through Expo's push service.
+   */
+  fcm?: (fcmToken: string, hint: PushHint) => Promise<void>;
   log?: (...a: unknown[]) => void;
   /** Only accept connections from these addresses (e.g. Tailscale + loopback when the relay runs on a PC). */
   allow?: (ip: string) => boolean;
@@ -127,7 +133,7 @@ export function startRelay(o: RelayOptions): Promise<{ server: Server; close: ()
 
       case "push.token":
         if (me.role !== "app" || typeof f.token !== "string") return fail(ws, "bad_frame", "Only apps register push tokens.");
-        return store.setPushToken(me.deviceId, f.token.slice(0, 200));
+        return store.setPushToken(me.deviceId, f.token.slice(0, 200), typeof f.fcmToken === "string" ? f.fcmToken.slice(0, 400) : undefined);
 
       case "unpair":
         store.unpair(me.deviceId, String(f.peer));
@@ -143,14 +149,18 @@ export function startRelay(o: RelayOptions): Promise<{ server: Server; close: ()
         // Offline app: wake the phone if the agent asked for it. The message itself isn't queued;
         // the app asks for a fresh snapshot when it reconnects.
         const dev = store.get(to);
-        if (f.push && dev?.role === "app" && dev.pushToken)
-          push(dev.pushToken, {
+        if (f.push && dev?.role === "app" && (dev.pushToken || dev.fcmToken)) {
+          const hint: PushHint = {
             title: String(f.push.title).slice(0, 100),
             body: String(f.push.body).slice(0, 200),
             category: f.push.category,
             sessionId: f.push.sessionId,
             waiterId: f.push.waiterId,
-          }).catch((e) => log("push failed:", e?.message ?? e));
+          };
+          // Firebase directly when we can (notification gets its action buttons), else Expo.
+          const sent = o.fcm && dev.fcmToken ? o.fcm(dev.fcmToken, hint) : dev.pushToken ? push(dev.pushToken, hint) : Promise.resolve();
+          sent.catch((e) => log("push failed:", e?.message ?? e));
+        }
         return;
       }
 

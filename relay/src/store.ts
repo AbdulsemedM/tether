@@ -11,6 +11,8 @@ export interface Device {
   /** sha256 of the device token; the token itself is only known to the device. */
   tokenHash: string;
   pushToken?: string;
+  /** Raw Firebase token (Android), for sending through FCM directly. */
+  fcmToken?: string;
   createdAt: number;
   lastSeen: number;
 }
@@ -77,10 +79,11 @@ export class Store {
     return this.data.devices[deviceId];
   }
 
-  setPushToken(deviceId: string, token: string) {
+  setPushToken(deviceId: string, token: string, fcmToken?: string) {
     const d = this.data.devices[deviceId];
     if (d) {
       d.pushToken = token;
+      d.fcmToken = fcmToken;
       this.save();
     }
   }

@@ -10,11 +10,12 @@ import { startRelay, isLoopbackOrTailscale } from "../src/server.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "tether-relay-"));
 const pushes: { token: string; hint: PushHint }[] = [];
+const fcmPushes: { token: string; hint: PushHint }[] = [];
 let url = "";
 let close: () => Promise<void>;
 
 before(async () => {
-  const r = await startRelay({ port: 0, host: "127.0.0.1", dataDir: dir, log: () => {}, push: async (token, hint) => void pushes.push({ token, hint }) });
+  const r = await startRelay({ port: 0, host: "127.0.0.1", dataDir: dir, log: () => {}, push: async (token, hint) => void pushes.push({ token, hint }), fcm: async (token, hint) => void fcmPushes.push({ token, hint }) });
   url = `ws://127.0.0.1:${(r.server.address() as AddressInfo).port}`;
   close = r.close;
 });
@@ -126,6 +127,29 @@ test("an allow-list drops other addresses before any handshake", async () => {
   assert.equal(outcome, "error");
   await r.close();
   rmSync(d, { recursive: true, force: true });
+});
+
+test("phones with a Firebase token get pushes through Firebase directly", async () => {
+  const agentKeys = generateKeyPair();
+  const agent = await client();
+  agent.send({ t: "register", v: PROTOCOL_VERSION, role: "agent", name: "PC", publicKey: agentKeys.publicKey });
+  await agent.next("ready");
+  const app = await client();
+  app.send({ t: "register", v: PROTOCOL_VERSION, role: "app", name: "Phone", publicKey: generateKeyPair().publicKey });
+  const appReg = await app.next("registered");
+  agent.send({ t: "pair.start" });
+  app.send({ t: "pair.claim", code: (await agent.next("pair.code")).code });
+  await agent.next("paired");
+  app.send({ t: "push.token", token: "ExponentPushToken[x]", fcmToken: "fcm-device-token" });
+  await new Promise((r) => setTimeout(r, 50));
+  app.ws.close();
+  await agent.next("presence");
+  const before = pushes.length;
+  agent.send({ t: "send", to: appReg.deviceId, box: { nonce: "n", data: "d" }, push: { title: "PC", body: "Permission needed", category: "permission", waiterId: "w1" } });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(fcmPushes, [{ token: "fcm-device-token", hint: { title: "PC", body: "Permission needed", category: "permission", sessionId: undefined, waiterId: "w1" } }]);
+  assert.equal(pushes.length, before, "not also sent through Expo");
+  agent.ws.close();
 });
 
 test("rejects bad tokens, old protocol versions and code guessing", async () => {

@@ -301,8 +301,12 @@ export async function startRemote() {
   if (EMBEDDED) {
     try {
       // Loaded only in this mode, so a remote-relay setup doesn't carry the relay code in memory.
-      const { startRelay, isLoopbackOrTailscale } = await import("@tether/relay");
-      await startRelay({ port: EMBEDDED_PORT, host: "0.0.0.0", dataDir: join(DATA_DIR, "relay"), allow: isLoopbackOrTailscale, log: (...a) => log("relay:", ...a) });
+      const { startRelay, isLoopbackOrTailscale, fcmSender } = await import("@tether/relay");
+      // data/fcm-service-account.json (never in git): send pushes straight to Firebase, so Android
+      // notifications get their Allow / Deny / Reply buttons. Without it, pushes go through Expo.
+      const fcm = fcmSender(process.env.FCM_SERVICE_ACCOUNT || join(DATA_DIR, "fcm-service-account.json"));
+      log(`tether: pushes via ${fcm ? "Firebase directly" : "Expo push service"}`);
+      await startRelay({ port: EMBEDDED_PORT, host: "0.0.0.0", dataDir: join(DATA_DIR, "relay"), allow: isLoopbackOrTailscale, fcm, log: (...a) => log("relay:", ...a) });
       log(`tether: embedded relay on port ${EMBEDDED_PORT} (loopback + Tailscale only)${tailscaleIp() ? `; phone URL ws://${tailscaleIp()}:${EMBEDDED_PORT}` : "; Tailscale not connected yet"}`);
     } catch (e) {
       return log(`tether: embedded relay failed to start: ${(e as Error).message}`);

@@ -40,7 +40,17 @@ export async function setupPush(): Promise<string | null> {
   if (!projectId) return 'Push needs an EAS project id: run `npx eas-cli@latest init` in app/.';
   try {
     const token = await Notifications.getExpoPushTokenAsync({ projectId });
-    link.setPushToken(token.data);
+    // Android: also the raw Firebase token. The relay then sends data messages straight to Firebase,
+    // which this app draws itself, with the Allow / Deny / Reply buttons (Expo's push service can't).
+    let fcmToken: string | undefined;
+    if (Platform.OS === 'android') {
+      try {
+        fcmToken = (await Notifications.getDevicePushTokenAsync()).data as string;
+      } catch {
+        // Fine: pushes then go through Expo, just without buttons.
+      }
+    }
+    link.setPushToken(token.data, fcmToken);
     return null;
   } catch (e) {
     return `Couldn't get a push token: ${(e as Error).message}`;
